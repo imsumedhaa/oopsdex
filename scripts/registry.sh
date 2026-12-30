@@ -13,16 +13,16 @@ jq -n --arg version "${version#v}" --arg tag "$version" --arg sha "$sha" '{
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   name: "io.github.ultradevx/oopsdex",
   title: "Oopsdex",
-  description: "Explains errors with tested fixes, and finds security problems in your code.",
+  description: "Explains errors, with the cause and the fix, and finds security problems in your code.",
   version: $version,
   repository: { url: "https://github.com/ultradevx/oopsdex", source: "github" },
-  websiteUrl: "https://ultradevx.github.io/oopsdex/",
+  websiteUrl: "https://oopsdex.ultradevx.dev/",
   icons: [{
     src: "https://raw.githubusercontent.com/ultradevx/oopsdex/main/.claude-plugin/icon.png",
     mimeType: "image/png",
     sizes: ["512x512"]
   }],
-  remotes: [{ type: "streamable-http", url: "https://oopsie.oopsdex.workers.dev/mcp" }],
+  remotes: [{ type: "streamable-http", url: "https://oopsdex-mcp.ultradevx.dev/mcp" }],
   packages: [{
     registryType: "mcpb",
     identifier: ("https://github.com/ultradevx/oopsdex/releases/download/" + $tag + "/oopsdex.mcpb"),

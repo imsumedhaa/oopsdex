@@ -61,7 +61,7 @@ func ProjectExcept(root string, exclude project.Exclude, services []handbook.Ser
 		if line.Comment {
 			return
 		}
-		name, number, text := line.File, line.Number, line.Text
+		name, number, text := line.File, line.Number, line.Code
 		if reader.file != name {
 			reader = lineReader{file: name}
 		}

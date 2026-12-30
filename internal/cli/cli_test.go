@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -53,6 +54,7 @@ func TestExplainRealLogs(t *testing.T) {
 		{"php/laravel/vite-manifest-not-found", 0}, // Laravel repeats this one in the trace
 		{"php/laravel/route-not-defined", 3},
 		{"php/laravel/target-class-does-not-exist", 1},
+		{"php/call-on-null", 1},
 	}
 	if len(got) != len(want) {
 		t.Fatalf("got %d findings, want %d: %+v", len(got), len(want), got)
@@ -159,6 +161,33 @@ func TestExplainNothingKnown(t *testing.T) {
 	}
 	if _, out, _ = oopsdex("all good\n", "explain", "--json"); strings.TrimSpace(out) != "[]" {
 		t.Errorf("clean log as JSON: got %s, want []", out)
+	}
+}
+
+// The known errors aren't everything, and the answer says so.
+func TestExplainOthers(t *testing.T) {
+	const log = "npm error code ERESOLVE\n\nFATAL: flux capacitor\n"
+	code, out, _ := oopsdex(log, "explain")
+	if code != exitOK || !strings.HasSuffix(out, "\n\n1 more line looks like an error, but it isn't in the handbook yet:\n\n   line 3: FATAL: flux capacitor\n") {
+		t.Errorf("one more: exit code %d\n%s", code, out)
+	}
+	_, out, _ = oopsdex(log+"\nError: b\n\nError: c\n\nError: d\n", "explain")
+	if !strings.Contains(out, "\n4 more lines look like errors, but they aren't in the handbook yet. The newest:\n\n   line 5: Error: b\n") {
+		t.Errorf("four more:\n%s", out)
+	}
+	_, out, _ = oopsdex(log, "explain", "--json")
+	var found []struct {
+		ID     string
+		Others []struct {
+			Line int
+			Text string
+		} `json:"other_errors"`
+	}
+	if err := json.Unmarshal([]byte(out), &found); err != nil || len(found) != 1 || len(found[0].Others) != 1 || found[0].Others[0].Line != 3 {
+		t.Errorf("as JSON: %v\n%s", err, out)
+	}
+	if _, out, _ = oopsdex("npm error code ERESOLVE\n", "explain", "--json"); strings.Contains(out, "other_errors") {
+		t.Errorf("without another error, there is no field:\n%s", out)
 	}
 }
 
@@ -292,8 +321,29 @@ func TestMistakes(t *testing.T) {
 
 func TestHelpAndVersion(t *testing.T) {
 	for _, args := range [][]string{nil, {"help"}, {"--help"}, {"check", "--help"}, {"explain", "-h"}} {
-		if code, out, _ := oopsdex("", args...); code != exitOK || !strings.Contains(out, "Usage:") {
+		if code, out, _ := oopsdex("", args...); code != exitOK || !strings.Contains(out, "oopsdex explain") && !strings.Contains(out, "Usage:\n  oopsdex check") {
 			t.Errorf("%v: exit code %d", args, code)
+		}
+	}
+	if _, out, _ := oopsdex("", "help", "--all"); out != usage {
+		t.Error("help --all doesn't print everything")
+	}
+	_, out, _ := oopsdex("", "run", "--help")
+	for _, want := range []string{"  oopsdex run [--json]", "--log also explains", "  run       the exit code of the command\n"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the help about run doesn't have %q", want)
+		}
+	}
+	if strings.Contains(out, "redact") || strings.Contains(out, "doctor") {
+		t.Errorf("the help about run has other commands too: %s", out)
+	}
+	// Every command is in the short help, and nothing else.
+	for _, m := range regexp.MustCompile(`(?m)^  oopsdex ([a-z]+)`).FindAllStringSubmatch(shortHelp, -1) {
+		if _, ok := commands[m[1]]; !ok {
+			t.Errorf("there is no command %q", m[1])
+		}
+		if commandHelp(m[1]) == "" {
+			t.Errorf("there is no help about %q", m[1])
 		}
 	}
 	if code, out, _ := oopsdex("", "--version"); code != exitOK || !strings.HasPrefix(out, "oopsdex ") {
@@ -336,5 +386,36 @@ func TestListJSON(t *testing.T) {
 		if len(args) == 2 && (!kinds["error"] || !kinds["security"] || !kinds["service"]) {
 			t.Errorf("missing kinds: %v", kinds)
 		}
+	}
+}
+
+func TestExplainHidesSecretsTextAndJSON(t *testing.T) {
+	secret := "9c1d7e3b4a5f6c8d9e0f1a2b"
+	input := "SQLSTATE[HY000] [2002] Connection refused (SQL: select * from users where email = ana@shop.io and api_token = " + secret + ")\n"
+
+	code, out, errOut := oopsdex(input, "explain")
+	if code != exitOK || errOut != "" {
+		t.Fatalf("explain text: exit=%d err=%q out=%q", code, errOut, out)
+	}
+	if strings.Contains(out, secret) {
+		t.Errorf("explain text leaked secret: %s", out)
+	}
+	if !strings.Contains(out, "[hidden]") || !strings.Contains(out, "Connection refused") {
+		t.Errorf("explain text should keep error message and hide secret: %s", out)
+	}
+
+	code, jsonOut, errOut := oopsdex(input, "explain", "--json")
+	if code != exitOK || errOut != "" {
+		t.Fatalf("explain --json: exit=%d err=%q out=%q", code, errOut, jsonOut)
+	}
+	if strings.Contains(jsonOut, secret) {
+		t.Errorf("explain --json leaked secret: %s", jsonOut)
+	}
+	var findings []jsonFinding
+	if err := json.Unmarshal([]byte(jsonOut), &findings); err != nil || len(findings) == 0 {
+		t.Fatalf("invalid json findings: %v %s", err, jsonOut)
+	}
+	if !strings.Contains(findings[0].Text, "[hidden]") || !strings.Contains(findings[0].Text, "Connection refused") {
+		t.Errorf("explain --json text should keep error message and hide secret: %q", findings[0].Text)
 	}
 }

@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -17,20 +19,25 @@ import (
 	"github.com/ultradevx/oopsdex/internal/handbook"
 	"github.com/ultradevx/oopsdex/internal/logs"
 	"github.com/ultradevx/oopsdex/internal/mcp"
+	"github.com/ultradevx/oopsdex/internal/packages"
 	"github.com/ultradevx/oopsdex/internal/project"
+	"github.com/ultradevx/oopsdex/internal/redact"
 )
 
 // The website has a page for each error and security check.
-const website = "https://ultradevx.github.io/oopsdex/"
+const website = "https://oopsdex.ultradevx.dev/"
 
-const mcpInstructions = `Oopsdex is a handbook of errors and security problems, written and tested by developers. Its answers say only what is known to be true.
-- When a command, a build, a test or an app fails, call explain_error with the error message or the end of the output, before you guess a fix. Its fixes are tested.
+const mcpInstructions = `Oopsdex is a handbook of errors and security problems, written and reviewed by developers.
+- When a command, a build, a test or an app fails, call explain_error with the error message or the end of the output, before you guess a fix. Developers reviewed its fixes, and tested many of them on a real app.
 - To find an entry by a few words, call search_handbook. Then get_entry gives the whole entry.
-- Before a commit or a review, call check_project for possible security problems, like SQL injection or passwords in the code. Each result is possible, not certain: look at the line before you change it.`
+- Before a commit or a review, call check_project for possible security problems, like SQL injection or passwords in the code. Each result is possible, not certain: look at the line before you change it.
+- Before a release, and after packages were added or updated, call check_packages for known security problems in the installed packages. It is the only tool that uses the internet: it sends the names and versions of the public packages to OSV.dev, and for PHP to Packagist. Say that to the user before the first call.
+- Before you put a log or the output of a command into an issue, a pull request, a chat or a message for others, call redact. It hides passwords, keys, tokens, email addresses and public IP addresses, and keeps the errors.`
 
 // runMCP lets AI tools use the handbook through the Model Context Protocol. It only reads, and
-// only files in the folder of the project: the one it gets, or the one where it starts.
-func runMCP(args []string, version string, entries []handbook.Entry, checks []handbook.Check, services []handbook.Service, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
+// only files in the folder of the project: the one it gets, or the one where it starts. Only
+// check_packages uses the internet.
+func runMCP(args []string, version string, entries []handbook.Entry, checks []handbook.Check, services []handbook.Service, advisories packages.Sources, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
 	root, err := projectFolder("mcp", args)
 	if err != nil {
 		return 0, err
@@ -52,16 +59,17 @@ func runMCP(args []string, version string, entries []handbook.Entry, checks []ha
 	if f, ok := stdin.(*os.File); ok && isTerminal(f) {
 		fmt.Fprintln(stderr, "This is for AI tools like Claude Code, Codex, Cursor or VS Code. Add it to their settings, the README says how. Ctrl+C ends it.")
 	}
-	t := mcpTools{root: root, entries: entries, checks: checks, services: services}
+	t := mcpTools{root: root, entries: entries, checks: checks, services: services, advisories: advisories}
 	server := mcp.Server{Name: "oopsdex", Version: version, Instructions: mcpInstructions, Tools: t.list()}
 	return exitOK, server.Serve(stdin, stdout)
 }
 
 type mcpTools struct {
-	root     string // the tools only read files in this folder
-	entries  []handbook.Entry
-	checks   []handbook.Check
-	services []handbook.Service
+	root       string // the tools only read files in this folder
+	entries    []handbook.Entry
+	checks     []handbook.Check
+	services   []handbook.Service
+	advisories packages.Sources // where check_packages asks
 }
 
 func (t mcpTools) list() []mcp.Tool {
@@ -79,7 +87,7 @@ func (t mcpTools) list() []mcp.Tool {
 		{
 			Name:  "explain_error",
 			Title: "Explain an error",
-			Description: "Finds known errors in an error message, the output of a command, or a log file, and returns the cause and a tested fix for each one. " +
+			Description: "Finds known errors in an error message, the output of a command, or a log file, and returns the cause and a reviewed fix for each one. " +
 				"Use it when a command, a build, a test or an app fails, before you guess a fix. Give text (the error message or the last lines of the output) or file (a log in the project, like storage/logs/laravel.log). " +
 				"If nothing is known, it says so and may name similar entries, which are only guesses.",
 			Input: schema(map[string]any{
@@ -88,6 +96,20 @@ func (t mcpTools) list() []mcp.Tool {
 			}),
 			ReadOnly: true,
 			Call:     t.explain,
+		},
+		{
+			Name:  "redact",
+			Title: "Hide the secrets of a log",
+			Description: "Returns a log or the output of a command with its passwords, keys, tokens, private keys, email addresses, public IP addresses, user names in paths, card numbers and IBANs replaced, like [hidden], [email-1] or [ip-1]. " +
+				"The same address gets the same name everywhere. Everything else stays, so the errors can still be explained. " +
+				"Use it before you put a log or output into an issue, a pull request, a chat or a message for others. Give text or file (a log in the project). " +
+				"It changes no file. It can miss secrets that it doesn't know, so look at the result before you share it.",
+			Input: schema(map[string]any{
+				"text": text("The log or the output, as text."),
+				"file": text("A log file in the project, relative to its folder. Use this instead of text for long logs."),
+			}),
+			ReadOnly: true,
+			Call:     t.redact,
 		},
 		{
 			Name:  "search_handbook",
@@ -111,10 +133,32 @@ func (t mcpTools) list() []mcp.Tool {
 			Title: "Check code for security problems",
 			Description: "Finds possible security problems in the code of the project, like SQL injection, unescaped HTML, system commands built from input, and passwords or keys in the code. " +
 				"Returns each problem with the file, the line, the risk and the fix. Each result is possible, not certain: look at the line before you change it. Nothing found doesn't prove that the code is secure. " +
+				"Some problems have an autofix: the whole line before (old) and after (new) a change that is always right. Apply it only if the line is still old. " +
 				"It reads files only, and only in the project folder. Secrets in the results are hidden.",
-			Input:    schema(map[string]any{"path": text("A folder in the project, relative to its folder. Leave it out for the whole project.")}),
+			Input: schema(map[string]any{
+				"path": text("A folder in the project, relative to its folder. Leave it out for the whole project."),
+				"exclude": map[string]any{
+					"type":        "array",
+					"items":       map[string]any{"type": "string"},
+					"description": `Patterns of files and folders to leave out, like ["tests/fixtures/**", "*.min.js"]. "*" and "**" work as in .gitignore: a pattern without "/" fits a name in every folder, and one that ends with "/" fits only folders. Leave it out to check everything.`,
+				},
+			}),
 			ReadOnly: true,
 			Call:     t.check,
+		},
+		{
+			Name:  "check_packages",
+			Title: "Check packages for known security problems",
+			Description: "Finds known security problems in the packages that the project has installed. It reads the lists of the project, like package-lock.json, composer.lock, requirements.txt, go.mod or Cargo.lock. " +
+				"Returns each package with its problems, the version without them, and how to update it. Use it before a release, after packages were added or updated, or when the user asks whether the dependencies are safe. " +
+				"It is the only tool that uses the internet: it sends the names and versions of the public packages to OSV.dev, and the names of PHP packages to Packagist, and nothing else. Packages from a private registry are left out and not sent. Say that to the user before the first call. " +
+				"Nothing found doesn't prove that the packages are secure: the lists only have the problems that somebody reported.",
+			Input: schema(map[string]any{
+				"path": text("A folder in the project, relative to its folder. Leave it out for the whole project."),
+			}),
+			ReadOnly:  true,
+			OpenWorld: true,
+			Call:      t.packages,
 		},
 	}
 }
@@ -149,6 +193,25 @@ func (t mcpTools) inside(given string) (string, error) {
 		return "", fmt.Errorf("Oopsdex only reads files in %s, the folder where it was started, and not %s", t.root, given)
 	}
 	return real, nil
+}
+
+// open opens a log in the project. Only a normal file: nothing may ever come out of a pipe,
+// and then the server would never answer again.
+func (t mcpTools) open(file string) (*os.File, error) {
+	path, err := t.inside(file)
+	if err != nil {
+		return nil, err
+	}
+	info, err := os.Stat(path)
+	switch {
+	case err != nil:
+		return nil, err
+	case info.IsDir():
+		return nil, fmt.Errorf("%s is a folder. Give a log file", file)
+	case !info.Mode().IsRegular():
+		return nil, fmt.Errorf("%s isn't a normal file. Give a log file", file)
+	}
+	return os.Open(path)
 }
 
 func (t mcpTools) explain(data json.RawMessage) mcp.Result {
@@ -189,23 +252,82 @@ func (t mcpTools) read(text, file string) (explain.Report, string, error) {
 		report, err := explain.Text(text, t.entries)
 		return report, "", err
 	}
-	path, err := t.inside(file)
-	if err != nil {
-		return explain.Report{}, "", err
-	}
-	f, err := os.Open(path)
+	f, err := t.open(file)
 	if err != nil {
 		return explain.Report{}, "", err
 	}
 	defer f.Close()
-	if info, err := f.Stat(); err == nil && info.IsDir() {
-		return explain.Report{}, "", fmt.Errorf("%s is a folder. Give a log file", file)
-	}
 	report, err := explain.Log(f, t.entries)
 	if errors.Is(err, logs.ErrDamaged) {
 		err = fmt.Errorf("%s: %w", file, err)
 	}
 	return report, file, err
+}
+
+// maxRedacted is how much of a clean log the tool redact returns. More doesn't fit in an issue
+// or a chat, and it would only fill the context of the AI.
+const maxRedacted = 256 << 10
+
+func (t mcpTools) redact(data json.RawMessage) mcp.Result {
+	var a struct{ Text, File string }
+	if err := arguments(data, &a); err != nil {
+		return mcp.Failed("%v", err)
+	}
+	if (a.Text == "") == (a.File == "") {
+		return mcp.Failed("Give either text (the log or the output) or file (a log in the project).")
+	}
+	var in io.Reader = strings.NewReader(a.Text)
+	if a.File != "" {
+		f, err := t.open(a.File)
+		if err != nil {
+			return mcp.Failed("%v", err)
+		}
+		defer f.Close()
+		in = f
+	}
+	r := redact.New(t.checks)
+	out := &firstPart{max: maxRedacted}
+	if err := redact.Copy(in, out, r); err != nil {
+		return mcp.Failed("%v", err)
+	}
+	clean := out.String()
+	said := r.Summary()
+	text := said + "\n\n" + clean
+	if out.cut {
+		more := "oopsdex redact <file> --output safe.log"
+		if a.File != "" {
+			more = "oopsdex redact " + quoteArg(a.File, runtime.GOOS) + " --output safe.log"
+		}
+		text += "\n[The log is longer. This is its first part. For all of it, run: " + more + "]"
+	}
+	counts := map[string]int{"secrets": r.Counts.Secrets, "emails": r.Counts.Emails, "ips": r.Counts.IPs, "users": r.Counts.Users}
+	return mcp.Result{Text: text, Structured: map[string]any{"text": clean, "cut": out.cut, "summary": said, "counts": counts}}
+}
+
+// firstPart keeps the first max bytes written to it, up to the end of a line, and knows
+// whether there was more.
+type firstPart struct {
+	strings.Builder
+	max int
+	cut bool
+}
+
+func (f *firstPart) Write(p []byte) (int, error) {
+	if room := f.max - f.Len(); !f.cut && room < len(p) {
+		f.cut = true
+		part := string(p[:max(room, 0)])
+		if end := strings.LastIndexByte(part, '\n'); end >= 0 {
+			f.WriteString(part[:end+1])
+		} else if f.Len() > 0 && !strings.HasSuffix(f.String(), "\n") {
+			// keep whole lines only: drop the started one
+			s := f.String()
+			f.Reset()
+			f.WriteString(s[:strings.LastIndexByte(s, '\n')+1])
+		}
+	} else if !f.cut {
+		f.WriteString(string(p))
+	}
+	return len(p), nil
 }
 
 type searchHit struct {
@@ -296,10 +418,10 @@ func (t mcpTools) get(data json.RawMessage) mcp.Result {
 		return mcp.Failed("Give the ID of an entry. search_handbook finds them.")
 	}
 	var text, asJSON bytes.Buffer
-	if _, err := runShow([]string{a.ID}, t.entries, t.checks, t.services, &text); err != nil {
+	if _, err := runShow([]string{a.ID}, t.entries, t.checks, t.services, nil, &text); err != nil {
 		return mcp.Failed("%v. search_handbook finds the IDs.", strings.Replace(err.Error(), `"oopsdex list" shows them all`, "search_handbook finds them", 1))
 	}
-	runShow([]string{a.ID, "--json"}, t.entries, t.checks, t.services, &asJSON)
+	runShow([]string{a.ID, "--json"}, t.entries, t.checks, t.services, nil, &asJSON)
 	var entry map[string]any
 	if err := json.Unmarshal(asJSON.Bytes(), &entry); err != nil {
 		return mcp.Failed("%v", err)
@@ -313,9 +435,16 @@ func (t mcpTools) get(data json.RawMessage) mcp.Result {
 }
 
 func (t mcpTools) check(data json.RawMessage) mcp.Result {
-	var a struct{ Path string }
+	var a struct {
+		Path    string
+		Exclude []string
+	}
 	if err := arguments(data, &a); err != nil {
 		return mcp.Failed("%v", err)
+	}
+	exclude, err := project.ParseExclude(a.Exclude)
+	if err != nil {
+		return mcp.Failed("%v.", err)
 	}
 	folder, err := t.inside(a.Path)
 	if err != nil {
@@ -324,14 +453,18 @@ func (t mcpTools) check(data json.RawMessage) mcp.Result {
 	if info, err := os.Stat(folder); err == nil && !info.IsDir() {
 		return mcp.Failed("%s is a file. Give a folder, or leave path out for the whole project.", a.Path)
 	}
-	report, err := check.Project(folder, t.checks)
+	report, err := check.ProjectExcept(folder, exclude, t.checks)
 	if err != nil {
 		return mcp.Failed("%v", err)
 	}
 	if report.Files == 0 && len(report.Findings) == 0 {
-		return mcp.Failed("Found no code that Oopsdex can check. It knows %s.", check.Languages(t.checks))
+		var hint string
+		if len(exclude) > 0 {
+			hint = ". The exclude patterns left out all of it, so look at them"
+		}
+		return mcp.Failed("Found no code that Oopsdex can check. It knows %s%s.", check.Languages(t.checks), hint)
 	}
-	frameworks, err := project.Frameworks(folder, nil)
+	frameworks, err := project.Frameworks(folder, exclude)
 	if err != nil {
 		return mcp.Failed("%v", err)
 	}
@@ -343,5 +476,40 @@ func (t mcpTools) check(data json.RawMessage) mcp.Result {
 	}
 	return mcp.Result{Text: strings.TrimSpace(out.String()), Structured: map[string]any{
 		"files": report.Files, "problems": problems,
+	}}
+}
+
+func (t mcpTools) packages(data json.RawMessage) mcp.Result {
+	var a struct{ Path string }
+	if err := arguments(data, &a); err != nil {
+		return mcp.Failed("%v", err)
+	}
+	folder, err := t.inside(a.Path)
+	if err != nil {
+		return mcp.Failed("%v.", err)
+	}
+	if info, err := os.Stat(folder); err == nil && !info.IsDir() {
+		return mcp.Failed("%s is a file. Give a folder, or leave path out for the whole project.", a.Path)
+	}
+	list, err := packages.Read(folder)
+	if err != nil {
+		return mcp.Failed("%v", err)
+	}
+	if err := notChecked(list, cmp.Or(a.Path, ".")); err != nil {
+		return mcp.Failed("Oopsdex %v.", err)
+	}
+	results, err := packages.Ask(t.advisories, list.Packages)
+	if err != nil {
+		return mcp.Failed("%v", err)
+	}
+	var out bytes.Buffer
+	printPackageList(&out, list, "")
+	printPackages(&out, list, results, "the structured result has all")
+	if len(list.Unread) > 0 { // a problem could be in there
+		fmt.Fprintf(&out, "\nOopsdex %v. It wasn't checked.\n", unreadLists(list))
+	}
+	return mcp.Result{Text: strings.TrimSpace(out.String()), Structured: map[string]any{
+		"packages": len(list.Packages), "files": append([]string{}, list.Files...), // [] and not null
+		"unread": append([]string{}, list.Unread...), "problems": packageProblems(results),
 	}}
 }

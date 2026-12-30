@@ -16,14 +16,19 @@ func TestComplete(t *testing.T) {
 		{"s", "scan serve show status"},
 		{"--", "--help --version"},
 		{"__", ""},
-		{"check --", "--exclude --help --json --online"},
-		{"explain --", "--follow --help --json"},
+		{"check --", "--dry-run --exclude --fix --force --help --json --no-cache --online --plugin --sarif --since --staged"},
+		{"doctor --", "--exclude --help --json --markdown --offline"},
+		{"explain --", "--clipboard --follow --help --json"},
 		{"pack", "packages"},
 		{"run --j", "--json"},
 		{"run --l", "--log"},
+		{"run --w", "--watch"},
 		{"run --json -- npm --", ""},
-		{"packages --", "--help --json"},
+		{"packages --", "--download-db --help --json --offline-db"},
 		{"dashboard --a", "--app"},
+		{"redact --k", "--keep"},
+		{"redact --keep ", "emails ips users"},
+		{"redact app.log --keep ips,", "ips,emails ips,users"},
 		{"dashboard --e", "--exclude"},
 		{"show missing-a", "missing-app-key"},
 		{"show php/laravel/missing-a", "php/laravel/missing-app-key"},
@@ -31,6 +36,8 @@ func TestComplete(t *testing.T) {
 		{"show missing-app-key missing-a", ""},
 		{"show --j", "--json"},
 		{"show --json missing-a", "missing-app-key"},
+		{"show --open missing-a", "missing-app-key"},
+		{"show --o", "--open"},
 		{"show --json missing-app-key missing-a", ""},
 		{"show --help", "--help"},
 		{"list lar", "laravel"},
@@ -86,6 +93,16 @@ func TestCompletionScripts(t *testing.T) {
 		_, _, errOut := oopsdex("", "completion")
 		if !slices.Contains(regexp.MustCompile(`\w+`).FindAllString(errOut, -1), shell) {
 			t.Errorf("the error doesn't name %s: %s", shell, errOut)
+		}
+	}
+	for _, shell := range []string{"bash", "zsh", "fish"} {
+		if code, out, _ := oopsdex("", "hook", shell); code != exitOK || !strings.Contains(out, "oopsdex hook --start") {
+			t.Errorf("hook %s: exit code %d, %q", shell, code, out)
+		}
+	}
+	for _, args := range [][]string{{"hook"}, {"hook", "cmd"}, {"hook", "--ready"}} { // no terminal here
+		if code, _, errOut := oopsdex("", args...); code != exitFailure || errOut == "" {
+			t.Errorf("%v: exit code %d, %q", args, code, errOut)
 		}
 	}
 	if code, _, errOut := oopsdex("", "completion", "cmd"); code != exitFailure || !strings.Contains(errOut, `"cmd"`) {

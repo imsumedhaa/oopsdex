@@ -1,5 +1,6 @@
 // The box on the start page, and the copy buttons.
 import { explain, prepare } from "./search.js";
+import { around, t } from "./texts.js";
 
 const ADD = "https://github.com/ultradevx/oopsdex/issues/new/choose";
 
@@ -12,17 +13,31 @@ function node(tag, props, ...children) {
 
 // Examples of risky code have no button, so nobody copies one by accident.
 for (const box of document.querySelectorAll(".code:not(.sample)")) {
-  const button = node("button", { type: "button", className: "copy", textContent: "Copy" });
+  const button = node("button", { type: "button", className: "copy", textContent: t("Copy") });
   button.addEventListener("click", async () => {
     try {
       await navigator.clipboard.writeText(box.querySelector("code").textContent);
-      button.textContent = "Copied";
+      button.textContent = t("Copied");
     } catch {
-      button.textContent = "Not allowed";
+      button.textContent = t("Not allowed");
     }
-    setTimeout(() => (button.textContent = "Copy"), 2000);
+    setTimeout(() => (button.textContent = t("Copy")), 2000);
   });
   box.append(button);
+}
+
+// A long command scrolls inside its box. With the Tab key, people can go to such a box, and then
+// scroll with the arrow keys. A box where everything fits is no extra stop.
+const boxes = [...document.querySelectorAll(".code pre, .clean")];
+const watchSize = new ResizeObserver(() => {
+  for (const box of boxes) {
+    if (box.scrollWidth > box.clientWidth || box.scrollHeight > box.clientHeight) box.tabIndex = 0;
+    else box.removeAttribute("tabindex");
+  }
+});
+for (const box of boxes) {
+  watchSize.observe(box);
+  watchSize.observe(box.firstElementChild); // a page can put other text into it
 }
 
 // The system of this computer comes first. On a phone, own is empty.
@@ -37,7 +52,7 @@ if (get) {
   next.querySelector("a").href = get.href;
   next.hidden = false;
   get.href = get.dataset.file;
-  get.querySelector("span").prepend("Download for ");
+  get.querySelector("span").prepend(`${t("Download for")} `);
   get.querySelector("span").append(node("small", {}, get.dataset.label));
   get.classList.add("own");
   get.parentElement.prepend(get);
@@ -85,7 +100,7 @@ function loadSearch() {
 
 // results makes the list of what a search found.
 const HOME = new URL(".", import.meta.url);
-const results = (entries) => entries.map((entry) => node("li", {}, node("a", { href: new URL(`${entry.id}/`, HOME).href },
+const results = (entries) => entries.map((entry) => node("li", {}, node("a", { href: new URL(`${entry.id}/`, HOME).href, lang: "en", dir: "ltr" },
   node("strong", {}, entry.title), " ", node("small", {}, entry.labels), node("code", {}, entry.found[0]))));
 
 // lookUp searches a text. It returns what to say, the entries, the only entry if it is a
@@ -96,17 +111,17 @@ async function lookUp(text, typing) {
   try {
     search = await loadSearch();
   } catch {
-    return { words: typing ? [] : ["The errors couldn't be loaded. Check your connection and try again."], entries: [] };
+    return { words: typing ? [] : [t("The errors couldn't be loaded. Check your connection and try again.")], entries: [] };
   }
   const known = search.explain(text).findings.map(({ entry }) => entry);
-  if (known.length === 1) return { words: ["Found it:"], entries: known, sure: known[0], mood: "found" };
-  if (known.length) return { words: [`Found ${known.length} errors. Start with the first one:`], entries: known, mood: "found" };
+  if (known.length === 1) return { words: [t("Found it:")], entries: known, sure: known[0], mood: "found" };
+  if (known.length) return { words: [t("Found {1} errors. Start with the first one:", known.length)], entries: known, mood: "found" };
   const similar = search.similar(text);
-  if (similar.length) return { words: [similar.length === 1 ? "This looks similar:" : "These look similar:"], entries: similar, mood: "similar" };
+  if (similar.length) return { words: [similar.length === 1 ? t("This looks similar:") : t("These look similar:")], entries: similar, mood: "similar" };
   if (typing) return { words: [], entries: [] };
   return {
-    words: ["Oopsdex doesn't know this error yet. Did you paste the whole message? If you solve it, please ",
-      node("a", { href: ADD }, "tell us how"), ", so the next person finds it here."],
+    words: around(t("Oopsdex doesn't know this error yet. Did you paste the whole message? If you solve it, please <1>tell us how</1>, so the next person finds it here."),
+      node("a", { href: ADD })),
     entries: [],
     mood: "unknown",
   };
@@ -161,6 +176,10 @@ if (quick) {
   quick.hidden = false;
 }
 
+// The menu of the languages closes after a click next to it.
+const languages = document.querySelector(".languages");
+if (languages) addEventListener("pointerdown", (event) => { if (!languages.contains(event.target)) languages.open = false; });
+
 // The key / jumps into the search of every page.
 addEventListener("keydown", (event) => {
   if (event.key !== "/" || event.ctrlKey || event.metaKey || event.altKey || event.target.closest?.("input, textarea")) return;
@@ -209,10 +228,10 @@ if (find) {
     const current = lists.querySelector(".parts [aria-current]");
     if (current) current.parentElement.scrollLeft = current.offsetLeft - current.parentElement.clientWidth / 3;
     if (!words.length) found.replaceChildren();
-    else if (sum) found.replaceChildren(`${sum} found`);
+    else if (sum) found.replaceChildren(t("{1} found", sum));
     else {
-      found.replaceChildren("Nothing found. Try one word less, ", node("a", { href: document.querySelector(".brand").href }, "paste the whole error"),
-        ", or ", node("a", { href: ADD }, "tell us about it"), ".");
+      found.replaceChildren(...around(t("Nothing found. Try one word less, or <1>paste the whole error</1>."), node("a", { href: document.querySelector(".brand").href })), " ",
+        ...around(t("You can also <1>tell us about it</1>."), node("a", { href: ADD })));
       showSimilar(find.value);
     }
   };
@@ -226,7 +245,7 @@ if (find) {
       if (item) item.hidden = false; // or it is in the other list
     }
     const sum = count();
-    if (sum) found.replaceChildren(sum === 1 ? "No exact match, but this looks similar:" : "No exact match, but these look similar:");
+    if (sum) found.replaceChildren(sum === 1 ? t("No exact match, but this looks similar:") : t("No exact match, but these look similar:"));
   };
 
   find.value = new URLSearchParams(location.search).get("find") ?? "";
@@ -299,24 +318,24 @@ if (form) {
     try {
       log = await readLog(file);
     } catch {
-      return say([`${note}${name} couldn't be read. You can also paste the error into the box.`]);
+      return say([note + t("{1} couldn't be read. You can also paste the error into the box.", name)]);
     }
-    if (!file.size) return say([`${note}${name} is empty, or it is a folder. Open a log file.`]);
-    if (!log.text) return say([`${note}${name} doesn't look like text. Open a log file, or paste the error into the box.`]);
+    if (!file.size) return say([note + t("{1} is empty, or it is a folder. Open a log file.", name)]);
+    if (!log.text) return say([note + t("{1} doesn't look like text. Open a log file, or paste the error into the box.", name)]);
     try {
       search = await loadSearch();
     } catch {
-      return say(["The errors couldn't be loaded. Check your connection and try again."]);
+      return say([t("The errors couldn't be loaded. Check your connection and try again.")]);
     }
-    if (log.cut) note += `Only the last ${MAX_FILE >> 20} MB of this file were read. `;
+    if (log.cut) note += `${t("Only the last {1} MB of this file were read.", MAX_FILE >> 20)} `;
     const known = search.explain(log.text).findings.map(({ entry }) => entry);
     const similar = known.length ? [] : search.similar(log.text);
-    if (known.length === 1) say([`${note}Found it in ${name}:`], known, "found");
-    else if (known.length) say([`${note}Found ${known.length} errors in ${name}. Start with the first one:`], known, "found");
-    else if (similar.length) say([`${note}Found no known error in ${name}, but ${similar.length === 1 ? "this looks" : "these look"} similar:`], similar, "similar");
+    if (known.length === 1) say([note + t("Found it in {1}:", name)], known, "found");
+    else if (known.length) say([note + t("Found {1} errors in {2}. Start with the first one:", known.length, name)], known, "found");
+    else if (similar.length) say([note + (similar.length === 1 ? t("Found no known error in {1}, but this looks similar:", name) : t("Found no known error in {1}, but these look similar:", name))], similar, "similar");
     else {
-      say([`${note}Found no known error in ${name}. If it has one and you solve it, please `,
-        node("a", { href: ADD }, "tell us how"), ", so the next person finds it here."], [], "unknown");
+      say([note, ...around(t("Found no known error in {1}. If it has one and you solve it, please <1>tell us how</1>, so the next person finds it here.", name),
+        node("a", { href: ADD }))], [], "unknown");
     }
     if (mine === opened) list.querySelector("a")?.focus();
   };
@@ -367,7 +386,7 @@ if (form) {
       return;
     }
     const sure = await search(false);
-    if (sure) location.href = `${sure.id}/`;
+    if (sure) location.href = new URL(`${sure.id}/`, HOME).href;
     else list.querySelector("a")?.focus();
   });
 
@@ -402,4 +421,126 @@ if (demos.length && "IntersectionObserver" in window && !matchMedia("(prefers-re
     }
   }, { threshold: 0.4 });
   demos.forEach((video) => seen.observe(video));
+}
+
+// A long list with filters: the tasks of contribute/, and the security problems of news/.
+// Without this script, all of the list is shown.
+const board = document.querySelector(".board .board-list");
+if (board) {
+  const filters = document.querySelector(".filters");
+  const tasks = [...board.children];
+  // A button filters by its data-…, and a field by its name.
+  const buttons = [...filters.querySelectorAll("button")];
+  const fields = [...filters.querySelectorAll("input, select")];
+  const keyOf = (button) => Object.keys(button.dataset)[0];
+  const keys = [...new Set([...buttons.map(keyOf), ...fields.map((field) => field.name)])];
+  const texts = new Map(tasks.map((task) => [task, task.textContent.toLowerCase()]));
+  const ON_PAGE = matchMedia("(max-width: 480px)").matches ? 10 : 20;
+  const fits = (task, wanted) => keys.every((key) => !wanted[key] || (key === "word"
+    ? wanted.word.toLowerCase().split(/\s+/).every((word) => texts.get(task).includes(word))
+    : task.dataset[key] === wanted[key]));
+  const shown = document.getElementById("shown");
+  const pages = document.querySelector(".board .pages");
+  const empty = document.querySelector(".board .empty");
+  const taken = document.getElementById("taken");
+  let chosen, page;
+
+  // The address has the filters and the page, so links and the back button work.
+  function read() {
+    const params = new URLSearchParams(location.search);
+    chosen = Object.fromEntries(keys.map((key) => [key, params.get(key) ?? ""]));
+    page = Math.max(1, parseInt(params.get("page"), 10) || 1);
+    for (const field of fields) field.value = chosen[field.name];
+  }
+  const address = (number) => {
+    const params = new URLSearchParams(keys.filter((key) => chosen[key]).map((key) => [key, chosen[key]]));
+    if (number > 1) params.set("page", number);
+    return location.pathname + (params.size ? `?${params}` : "");
+  };
+
+  // pageLinks makes "Back 1 … 4 5 6 … 18 Next".
+  function pageLinks(last) {
+    const link = (number, text, props = {}) => {
+      const a = node("a", { href: address(number), ...props }, text);
+      a.dataset.page = number;
+      return a;
+    };
+    const links = [];
+    if (page > 1) links.push(link(page - 1, t("Back"), { rel: "prev" }));
+    let before = 0;
+    for (let n = 1; n <= last; n++) {
+      if (n !== 1 && n !== last && Math.abs(n - page) > 1) continue;
+      if (n - before > 1) links.push(node("span", { ariaHidden: "true" }, "…"));
+      const a = link(n, String(n), { ariaLabel: t("Page {1}", n) });
+      if (n === page) {
+        a.setAttribute("aria-current", "page");
+        a.dataset.of = last; // for a phone
+      }
+      links.push(a);
+      before = n;
+    }
+    if (page < last) links.push(link(page + 1, t("Next"), { rel: "next" }));
+    return links;
+  }
+
+  function update() {
+    // Each button says how many tasks it would show, with the other filters as they are.
+    for (const button of buttons) {
+      const key = keyOf(button);
+      const value = button.dataset[key];
+      const count = tasks.filter((task) => fits(task, { ...chosen, [key]: value })).length;
+      button.setAttribute("aria-pressed", String(chosen[key] === value));
+      button.disabled = count === 0 && chosen[key] !== value;
+      button.hidden = button.disabled && !tasks.some((task) => fits(task, { [key]: value })); // no task at all has it
+      let number = button.querySelector("b");
+      if (!number) button.append(number = document.createElement("b"));
+      number.textContent = count;
+    }
+    const matching = tasks.filter((task) => fits(task, chosen));
+    const last = Math.max(1, Math.ceil(matching.length / ON_PAGE));
+    page = Math.min(page, last);
+    const from = (page - 1) * ON_PAGE;
+    const now = new Set(matching.slice(from, from + ON_PAGE));
+    for (const task of tasks) task.hidden = !now.has(task);
+    const filtered = keys.some((key) => chosen[key]);
+    // data-one and data-many are like "1 open task" and "{1} open tasks", in the language of the page.
+    const number = matching.length === 1 ? board.dataset.one : board.dataset.many.replace("{1}", matching.length);
+    const fit = matching.length === 1 ? t("{1} fits these filters", number) : t("{1} fit these filters", number);
+    shown.textContent = (filtered ? fit : number) + (last > 1 ? t(", {1} to {2} here", from + 1, from + now.size) : "");
+    if (taken) taken.hidden = filtered; // it counts all of them, not only the ones that fit
+    empty.hidden = matching.length > 0;
+    pages.hidden = last === 1;
+    pages.replaceChildren(...pageLinks(last));
+  }
+
+  function choose(key, value) {
+    chosen[key] = value;
+    page = 1;
+    update();
+    history.replaceState(null, "", address(page));
+  }
+  filters.addEventListener("click", (event) => {
+    const button = event.target.closest("button");
+    if (!button) return;
+    choose(keyOf(button), button.dataset[keyOf(button)]);
+  });
+  filters.addEventListener("input", (event) => choose(event.target.name, event.target.value.trim()));
+  pages.addEventListener("click", (event) => {
+    const link = event.target.closest("a");
+    if (!link || event.ctrlKey || event.metaKey || event.shiftKey) return; // a new tab
+    event.preventDefault();
+    history.pushState(null, "", link.href);
+    page = Number(link.dataset.page);
+    update();
+    // The next tasks start at the top of the list, also for the keyboard.
+    shown.scrollIntoView();
+    board.querySelector("li:not([hidden]) a")?.focus({ preventScroll: true });
+  });
+  addEventListener("popstate", () => {
+    read();
+    update();
+  });
+  read();
+  filters.hidden = false;
+  update();
 }

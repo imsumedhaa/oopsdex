@@ -1,0 +1,290 @@
+[← Back to the README](../README.md)
+
+# All commands
+
+Type `oopsdex` for the menu, `oopsdex help` for a short list, or `oopsdex help --all` for
+everything. `oopsdex check --help` explains only `check`, and it works the same for each command.
+
+```sh
+oopsdex explain storage/logs/laravel.log     # a log file
+oopsdex explain laravel.log.2.gz             # also a compressed one
+oopsdex run -- npm run build                 # run a command, and explain its errors if it fails
+oopsdex run --watch -- npm test              # the same, and again after each change
+oopsdex run --json -- npm run build          # the same, with the explanation as JSON
+oopsdex run --log storage/logs/laravel.log -- php artisan migrate   # errors that go to a log
+npm run build 2>&1 | oopsdex explain         # what a command prints
+oopsdex explain "npm error code ERESOLVE"    # an error you paste
+oopsdex explain "circular import"            # or search with a few words
+oopsdex explain --clipboard                  # or explain what you copied
+oopsdex explain                              # the last command that failed, with the hook for your shell
+oopsdex explain --follow storage/logs/laravel.log   # new errors, while your app is running
+oopsdex redact app.log --output safe.log     # the log without its secrets, to share it
+
+oopsdex doctor                               # everything at once: one line for each part of your project
+
+oopsdex check                                # possible security problems in this folder
+oopsdex check path/to/project                # or in another one
+oopsdex check --online                       # also old versions of PHP, Node.js, PostgreSQL ... (needs internet)
+oopsdex check --since main                   # only problems on lines that you changed
+oopsdex check --staged                       # only what is staged for the next commit
+oopsdex check --no-cache                     # check every file again, also unchanged ones
+oopsdex check --exclude "examples/**"        # leave out files and folders
+oopsdex check --plugin empty-catch.wasm      # also a check that somebody wrote as a program, in a sandbox
+oopsdex check --sarif > results.sarif        # for the security tab of GitHub, for GitLab and editors
+
+oopsdex packages                             # known security problems in installed packages (needs internet)
+oopsdex packages --offline-db problems.zip   # the same without internet, with a file that you downloaded before
+
+oopsdex watch                                # the outside addresses in this folder's code
+oopsdex watch -- npm run dev                 # start your app and see which ones it contacts
+oopsdex watch --docker shop-app-1            # new errors of an app that runs in a container
+
+oopsdex dashboard                            # errors and security problems, in one screen
+oopsdex dashboard --app 8000                 # also the requests to your app on this port
+
+oopsdex list                                 # everything in the handbook
+oopsdex list laravel                         # only one stack
+oopsdex list --json                          # array of id, title and kind (error, security or service)
+oopsdex list php --json                      # the same fields for one stack
+oopsdex show missing-app-key                 # one entry
+oopsdex show missing-app-key --open          # the same, and open its page in the browser
+
+oopsdex update                               # is there a newer version? (needs internet)
+oopsdex update --install                     # install it
+```
+
+A big old project can have many possible problems on the first day. `--since main` shows only those on lines that are new or changed since your branch left `main`, also in files that you haven't committed. In CI, the branch and its history must be there: fetch with `fetch-depth: 0`. Changes inside of submodules are left out.
+
+`check` remembers what it found in each file, so a second run doesn't check unchanged files again. A changed file or another version of Oopsdex counts at once. The cache has no whole files and hides passwords and keys, like the output of `check`. It is in your cache folder (`%LocalAppData%\oopsdex\check` on Windows, `~/.cache/oopsdex/check` on Linux, `~/Library/Caches/oopsdex/check` on macOS), and you can delete it at any time. `--no-cache` or the variable `OOPSDEX_NO_CACHE=1` switches it off, and `OOPSDEX_CACHE_DIR` puts it elsewhere. A cache inside of the project is never used, because somebody could send you a project with a wrong one.
+
+On this page:
+
+- [Explain errors](#explain-errors)
+- [Everything at once](#everything-at-once)
+- [Share a log without its secrets](#share-a-log-without-its-secrets)
+- [Complete commands with the Tab key](#complete-commands-with-the-tab-key)
+- [Scripts and CI](#scripts-and-ci)
+- [Outage check](#outage-check-prototype)
+
+The other commands have their own pages: [security checks](security-checks.md),
+[packages and addresses](packages-and-addresses.md), [dashboard](dashboard.md),
+[GitHub Actions](github-actions.md), [GitLab](gitlab.md),
+[Azure Pipelines and Bitbucket](azure-and-bitbucket.md) and [AI tools](ai-tools.md).
+
+## Explain errors
+
+```
+$ oopsdex explain storage/logs/laravel.log
+
+❌ Laravel can't reach the database server
+   SQLSTATE[HY000] [2002] Connection refused (Connection: mysql, Host: 127.0.0.1, …
+   (line 1,204, seen on 37 lines, last on line 9,881)
+
+   Cause:
+     Nothing is listening on the database host and port from your settings. The
+     database is stopped, or `DB_HOST` or `DB_PORT` is wrong.
+
+   Fix:
+     1. Check that the database is running.
+     2. Check `DB_HOST` and `DB_PORT` in `.env`. The error message shows the values
+        Laravel really used.
+     …
+```
+
+- **Works with any failure output:** error logs, build logs, CI logs, test
+  output, or an error you paste in.
+- **Finds errors in JSON logs** too, like the ones of Docker, pino and winston.
+- **Reads huge log files** without loading them into memory, and shows an error
+  that repeats 1,000 times only once.
+- **Explains each error:** what it means, why it happens and how to fix it.
+- **Says what it doesn't know.** If other lines look like errors too, but aren't in the
+  handbook, it shows the newest three below the answer. With `--json`, they are in
+  `other_errors` of the first error.
+- **Explains errors while you work.** Run `oopsdex explain --follow <log file>` in a second
+  terminal. It explains each new error in the moment it happens. If the same error comes
+  again, it only counts it. Ctrl+C ends it.
+- **Explains the errors of a container.** Many apps run in Docker, and write their errors only
+  to the log of the container. `oopsdex watch --docker shop-app-1` does the same as `--follow` for
+  this log. When the container stops, it waits until it starts again. `docker ps` shows the names.
+- **Explains a command when it fails.** `oopsdex run -- npm run build` runs the command as
+  usual, with its output and colors. If it fails, Oopsdex explains the known errors below the
+  output. If it works, Oopsdex says nothing. The exit code stays the command's own, so it
+  also works in scripts and CI:
+  ```yaml
+  - run: oopsdex run -- npm test
+  ```
+  With `--json`, the explanation has the same fields as `explain --json`. It goes to standard
+  error, on a new line after whatever the command wrote there, so the command's standard output
+  stays as it is. An unknown error gives `[]`.
+
+  Some commands write the real error to a log, like many Laravel commands. With
+  `--log <file>`, Oopsdex also explains the errors that the command added to that log while it
+  ran, not the old ones. The log doesn't need to exist yet:
+  ```sh
+  oopsdex run --log storage/logs/laravel.log -- php artisan migrate
+  ```
+  With `--json`, the errors from the log have its name in `file`.
+- **Runs a command again after each change.** While you fix an error, `oopsdex run --watch -- npm test`
+  starts the command again when you save a file in the current folder, and explains each failure.
+  Ctrl+C ends it.
+  - It waits until no more files change, so several changes at the same time start it only once.
+  - It leaves out installed packages, build results like `dist/`, and what Git ignores. Only
+    `.env` files count, because a wrong setting is often what you have to fix.
+  - Some commands write files themselves. If a file changes in each run, only a change between two
+    runs starts the command again.
+- **Explains what you copied.** `oopsdex explain --clipboard` reads the clipboard. So you don't
+  paste a long error into the terminal, where quotes in it can break the command. On Linux, it
+  needs a small program: `wl-paste` (the package `wl-clipboard`) for Wayland, or `xclip` for X11.
+- **Finds similar errors** if the message is a bit different or has a typing mistake. It
+  always says when it isn't sure.
+- **Runs on your computer.** The handbook is built into the program, so
+  `explain` works offline. Your logs never leave your machine.
+
+### The last command that failed
+
+With a hook in your shell, `oopsdex explain` knows what the last failed command printed. You don't
+have to copy anything, or run the command again:
+
+```sh
+npm run build      # fails
+oopsdex explain    # explains it
+```
+
+Add one line to the start file of your shell, and open a new terminal:
+
+| Shell | File | Line |
+| --- | --- | --- |
+| Bash | `~/.bashrc`, on macOS `~/.bash_profile` | `eval "$(oopsdex hook bash)"` |
+| Zsh | `~/.zshrc` | `eval "$(oopsdex hook zsh)"` |
+| fish | `~/.config/fish/config.fish` | `oopsdex hook fish \| source` |
+
+`oopsdex` must be in the `PATH` before this line. Put the line near the top of the file, because
+the lines above it run twice.
+
+- **How it works:** the line starts your shell inside of Oopsdex, like the program `script` does.
+  Commands still write to a real terminal, so colors and programs like `vim` work as before.
+- **What it keeps:** the end of the output of the last command that failed, at most 256 KB. Each
+  terminal has its own. It is a private file in the folder for temporary files, which only you
+  can read. It is deleted after an hour, and when you close the terminal. Nothing is sent
+  anywhere.
+- **Where it doesn't work:** on Windows, except in WSL. In the terminal of VS Code it does nothing,
+  because it would switch off what VS Code adds there. Select the error instead, and choose
+  **Oopsdex: Explain this error**. Bash 4.3 and older need a free `DEBUG` trap.
+- **To switch it off,** delete the line and open a new terminal. For one shell only, start it
+  with `OOPSDEX_HOOK_OFF=1 zsh`.
+
+## Everything at once
+
+`oopsdex doctor` looks at your project from every side that Oopsdex knows, and gives one line
+for each. Below each problem, it names the command that shows the details:
+
+```
+$ oopsdex doctor
+my-shop: Laravel, PHP
+
+✗ Code       1 possible security problem: A variable is put directly into an SQL query
+             → oopsdex check
+! Logs       1 known error in storage/logs/laravel.log
+             → oopsdex explain storage/logs/laravel.log
+✓ Addresses  the code talks to no outside address
+✗ Packages   1 package with known security problems, like lodash 4.17.15
+             → oopsdex packages
+! Versions   PHP 8.1 gets no more security fixes
+             → oopsdex check --online
+✓ Services   Stripe and Docker Hub are up
+✓ Oopsdex    you have the newest version, v0.16.0
+
+2 problems and 2 warnings. The command below each one shows the details.
+```
+
+- **✗ is a problem** to fix: risky code, packages or versions with known security problems,
+  or a service that is down. **!** is a warning: errors in a log (which can be old), an
+  outside address to look at, an old version without fixes, or an old copy of Oopsdex.
+- `--offline` leaves out the four areas that need the internet. It never sends your code: only
+  the names and versions of your packages go to OSV.dev and Packagist, as with
+  `oopsdex packages`.
+- `--exclude` leaves out folders, like `check`. `--json` is for scripts. It exits with 1 if
+  there is a problem, and with 0 for warnings, so it also works in CI.
+
+[For GitHub Actions](github-actions.md#the-report-of-your-project), there is `--markdown`.
+
+## Share a log without its secrets
+
+Before you paste a log into an issue, a chat or an AI tool, let Oopsdex hide what others
+shouldn't see. [On our website](https://oopsdex.ultradevx.dev/share/), it works in your
+browser without installing anything, and with the program:
+
+```sh
+oopsdex redact storage/logs/laravel.log --output safe.log
+```
+
+```
+Login failed for ana@shop.io from 85.12.34.56     →  Login failed for [email-1] from [ip-1]
+DATABASE_URL=postgresql://shop:Winter24@10.0.0.5   →  DATABASE_URL=postgresql://shop:[hidden]@10.0.0.5
+Authorization: Bearer eyJhbGciOiJIUzI1NiJ9...       →  Authorization: Bearer [hidden]
+open '/home/ana/shop/.env'                         →  open '/home/[user]/shop/.env'
+```
+
+- **It hides** passwords, keys and tokens (by their name, like `password=`, or by their shape,
+  like `sk_live_...` or `AKIA...`), every cookie, the login in `Authorization:`, passwords in
+  commands like `curl -u ana:...` or `--password ...`, private keys, email addresses, public
+  IP addresses, user names in paths, card numbers (`[card]`) and IBANs (`[iban]`). A card
+  number or IBAN is only hidden if its check digits are right, so order IDs and timestamps
+  stay. A secret that it found is also hidden where it comes
+  again without a name. Short and common words like `root` are not: nobody could read the log
+  then.
+- **The same address gets the same name,** like `[email-1]`, so you still see that the same
+  visitor came back.
+- **It keeps what helps to find the error:** private and local addresses like `127.0.0.1` or
+  `10.0.0.5`, and every error message. `oopsdex explain safe.log` explains it as before.
+- **You can keep a clue.** Sometimes the IP address of a blocked visitor is exactly what you
+  need. `--keep` takes a list of `ips`, `emails` and `users` (user names in paths):
+
+  ```sh
+  oopsdex redact app.log --keep ips
+  oopsdex redact app.log --keep ips,emails
+  ```
+
+  Passwords, keys, tokens, card numbers and IBANs are always hidden.
+- **It never changes the log itself**, and it sends nothing anywhere. If something goes wrong,
+  the file of `--output` stays as it was. Only you can read the new file. At the end, it says
+  what it hid. Read the result before you share it: Oopsdex can miss secrets that it doesn't
+  know.
+- Without `--output`, it prints the result, also for what you pipe in:
+  `cat app.log | oopsdex redact`. On Windows, use `--output` rather than `>`, which writes
+  another encoding in PowerShell.
+
+## Complete commands with the Tab key
+
+To complete commands and entries with the Tab key, add one line to the settings of your
+shell, and open a new terminal. Then `oopsdex show missing-a` + Tab gives `missing-app-key`.
+
+| Shell | File | Line |
+| --- | --- | --- |
+| Bash | `~/.bashrc` | `eval "$(oopsdex completion bash)"` |
+| Zsh | `~/.zshrc` | `eval "$(oopsdex completion zsh)"` |
+| fish | `~/.config/fish/config.fish` | `oopsdex completion fish \| source` |
+| PowerShell | the file that `$PROFILE` shows | `oopsdex completion powershell \| Out-String \| Invoke-Expression` |
+
+## Scripts and CI
+
+For scripts and CI, add `--json` to `explain`, `run`, `check`, `packages`, `watch` or `show`. `explain` exits with 0 if
+it knows the error and 1 if not, also if it only found a similar one. `check` exits with 0 if it found nothing and 1 if
+it found possible problems, and `packages` does the same. `watch` exits with 1 if there is an address that you should
+look at. 2 always means that something went wrong.
+
+`oopsdex check --sarif` prints the same problems as
+[SARIF](https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html), which GitHub, GitLab and many editors read.
+[In GitHub Actions](github-actions.md#show-the-problems-in-githubs-security-tab) says how to see them in the security tab.
+
+## Outage check (prototype)
+
+Sometimes the error isn't yours. This finds the cloud services a project uses
+(GitHub, npm, Docker Hub, Vercel, OpenAI, Stripe…) and asks their public status
+pages whether they are down. Unlike `explain`, it needs internet.
+
+```sh
+oopsdex scan path/to/your/project   # check the services a project uses
+oopsdex status                      # check every service Oopsdex knows
+oopsdex serve                       # the same as a web page at http://localhost:8080
+```

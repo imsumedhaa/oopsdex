@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"slices"
+	"strings"
 
 	"github.com/ultradevx/oopsdex/internal/explain"
 	"github.com/ultradevx/oopsdex/internal/handbook"
@@ -56,8 +58,10 @@ func export() error {
 			Links: e.Links, Why: e.Cause, Fix: e.Fix, Found: e.Examples})
 	}
 	for _, c := range checks {
-		out.Checks = append(out.Checks, entry{ID: c.ID, Title: c.Title, Match: texts(c.Patterns),
-			Links: c.Links, Why: c.Risk, Fix: c.Fix, Except: texts(c.Except), Found: c.Unsafe, Ignored: c.Safe})
+		// A check for YAML has no patterns, because one line isn't enough for it. Oopsie still finds
+		// its page by its words.
+		out.Checks = append(out.Checks, entry{ID: c.ID, Title: c.Title, Match: append([]string{}, texts(c.Patterns)...),
+			Links: c.Links, Why: c.Risk, Fix: c.Fix, Except: texts(c.Except), Found: lines(c.Unsafe), Ignored: lines(c.Safe)})
 	}
 	if out.Similar, err = similar(errs); err != nil {
 		return err
@@ -66,6 +70,12 @@ func export() error {
 	enc.SetEscapeHTML(false)
 	enc.SetIndent("", " ")
 	return enc.Encode(out)
+}
+
+// lines leaves out the examples with several lines. Oopsie only knows the patterns, and they need
+// one line at a time.
+func lines(examples []string) []string {
+	return slices.DeleteFunc(slices.Clone(examples), func(text string) bool { return strings.Contains(text, "\n") })
 }
 
 func similar(errs []handbook.Entry) (map[string][]string, error) {

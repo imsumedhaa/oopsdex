@@ -1,7 +1,7 @@
 // Writes Oopsie's answers in the format of Discord.
 
 const REPO = "https://github.com/ultradevx/oopsdex";
-const SITE = "https://ultradevx.github.io/oopsdex";
+const SITE = "https://oopsdex.ultradevx.dev";
 export const TASKS = `${REPO}/issues?q=is%3Aopen+label%3A%22good+first+issue%22`;
 
 const RED = 0xff4a36;
@@ -118,7 +118,7 @@ export function task(issue) {
   }
   return say(
     `**${cut(issue.title.replace(/([\\*_~`|<>[\]])/g, "\\$1"), 300)}**\n` +
-      "Want it? Write a comment on the task, so that nobody else starts with it too. You get the Contributor role when your pull request is merged.",
+      "Want it? Write `/take` in a comment on the task, and it is yours. You get the Contributor role when your pull request is merged.",
     ["Open this task", issue.html_url],
     ["All tasks", TASKS],
   );

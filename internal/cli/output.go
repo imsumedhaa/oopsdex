@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/ultradevx/oopsdex/internal/dashboard"
 	"github.com/ultradevx/oopsdex/internal/explain"
 	"github.com/ultradevx/oopsdex/internal/handbook"
 )
@@ -17,7 +18,7 @@ func printReports(w io.Writer, sources []source) {
 			if i > 0 {
 				fmt.Fprintln(w)
 			}
-			fmt.Fprintf(w, "=== %s ===\n\n", s.name)
+			fmt.Fprintf(w, "=== %s ===\n\n", printable(s.name))
 		}
 		printReport(w, s.report)
 	}
@@ -33,9 +34,10 @@ func printReportIn(w io.Writer, r explain.Report, lines bool) {
 	for i, f := range r.Findings {
 		if i > 0 {
 			fmt.Fprintln(w)
+			dashboard.Rule(w)
 		}
 		fmt.Fprintf(w, "❌ %s\n", f.Entry.Title)
-		fmt.Fprintf(w, "   %s\n", f.Text)
+		dashboard.Quote(w, "   ", f.Text)
 		if lines {
 			fmt.Fprintf(w, "   (%s)\n", where(f))
 		}
@@ -43,6 +45,7 @@ func printReportIn(w io.Writer, r explain.Report, lines bool) {
 		printBody(w, f.Entry)
 	}
 	if len(r.Findings) > 0 {
+		printOthers(w, r, lines)
 		return
 	}
 
@@ -58,13 +61,7 @@ func printReportIn(w io.Writer, r explain.Report, lines bool) {
 		fmt.Fprintln(w, "No known error found. These lines look like errors, but they aren't in the handbook yet:")
 	}
 	fmt.Fprintln(w)
-	for _, u := range r.Unknown {
-		if lines {
-			fmt.Fprintf(w, "   line %s: %s\n", thousands(u.Line), u.Text)
-		} else {
-			fmt.Fprintf(w, "   %s\n", u.Text)
-		}
-	}
+	printUnknown(w, r.Unknown, lines)
 	if len(r.Similar) > 0 {
 		if len(r.Unknown) > 0 {
 			fmt.Fprintln(w)
@@ -78,13 +75,45 @@ func printReportIn(w io.Writer, r explain.Report, lines bool) {
 	fmt.Fprintln(w, "(Remove passwords, keys and personal data before you share an error.)")
 }
 
+func printUnknown(w io.Writer, list []explain.Unknown, lines bool) {
+	for _, u := range list {
+		if lines {
+			fmt.Fprintf(w, "   line %s: %s\n", thousands(u.Line), u.Text)
+		} else {
+			fmt.Fprintf(w, "   %s\n", u.Text)
+		}
+	}
+}
+
+// printOthers says below the known errors that they weren't everything.
+func printOthers(w io.Writer, r explain.Report, lines bool) {
+	if r.OtherCount == 0 {
+		return
+	}
+	fmt.Fprintln(w)
+	dashboard.Rule(w)
+	if r.OtherCount == 1 {
+		fmt.Fprintln(w, "1 more line looks like an error, but it isn't in the handbook yet:")
+	} else {
+		newest := ""
+		if r.OtherCount > len(r.Others) {
+			newest = ". The newest"
+		}
+		fmt.Fprintf(w, "%s more lines look like errors, but they aren't in the handbook yet%s:\n", thousands(r.OtherCount), newest)
+	}
+	fmt.Fprintln(w)
+	printUnknown(w, r.Others, lines)
+}
+
 // printFollowed explains an error the first time, and then only counts it.
 func printFollowed(w io.Writer, f explain.Finding) {
 	if f.Count > 1 {
 		fmt.Fprintf(w, "\n↻ Again: %s (seen on %s lines)\n", f.Entry.Title, thousands(f.Count))
 		return
 	}
-	fmt.Fprintf(w, "\n❌ %s\n   %s\n\n", f.Entry.Title, f.Text)
+	fmt.Fprintf(w, "\n❌ %s\n", f.Entry.Title)
+	dashboard.Quote(w, "   ", f.Text)
+	fmt.Fprintln(w)
 	printBody(w, f.Entry)
 }
 
@@ -107,19 +136,24 @@ func printBody(w io.Writer, e *handbook.Entry) {
 }
 
 func printSections(w io.Writer, name, text, fix string, links []string) {
-	fmt.Fprintf(w, "   %s:\n", name)
+	dashboard.Heading(w, name)
 	printIndented(w, text)
-	fmt.Fprintln(w, "\n   Fix:")
+	fmt.Fprintln(w)
+	dashboard.Heading(w, "Fix")
 	printIndented(w, fix)
 	if len(links) > 0 {
-		fmt.Fprintln(w, "\n   More:")
-		printIndented(w, strings.Join(links, "\n"))
+		fmt.Fprintln(w)
+		dashboard.Heading(w, "More")
+		dashboard.Links(w, links)
 	}
 }
 
 // printIndented prints Markdown as it is, minus the ``` lines, which only
-// matter on GitHub.
+// matter on GitHub. In a terminal it is laid out.
 func printIndented(w io.Writer, text string) {
+	if dashboard.Markdown(w, text) {
+		return
+	}
 	for _, line := range strings.Split(text, "\n") {
 		if strings.HasPrefix(strings.TrimSpace(line), "```") {
 			continue
@@ -146,6 +180,15 @@ type jsonFinding struct {
 	Fix       string   `json:"fix"`
 	Links     []string `json:"links,omitempty"`
 	Page      string   `json:"page,omitempty"` // only in the MCP tools
+
+	// Lines of this log that look like errors too, but aren't known. Only the first finding of
+	// each log has them: at most three, the newest ones.
+	Others []jsonLine `json:"other_errors,omitempty"`
+}
+
+type jsonLine struct {
+	Line int    `json:"line"`
+	Text string `json:"text"`
 }
 
 func printJSON(w io.Writer, sources []source) error {
@@ -158,11 +201,18 @@ func printJSON(w io.Writer, sources []source) error {
 func findingsJSON(sources []source) []jsonFinding {
 	list := []jsonFinding{} // so that nothing found prints [], not null
 	for _, s := range sources {
-		for _, f := range s.report.Findings {
+		for i, f := range s.report.Findings {
+			var others []jsonLine
+			if i == 0 {
+				for _, u := range s.report.Others {
+					others = append(others, jsonLine{u.Line, u.Text})
+				}
+			}
 			list = append(list, jsonFinding{
 				File: s.name, ID: f.Entry.ID, Title: f.Entry.Title, Text: f.Text,
 				FirstLine: f.FirstLine, LastLine: f.LastLine, Count: f.Count,
 				Cause: f.Entry.Cause, Fix: f.Entry.Fix, Links: f.Entry.Links,
+				Others: others,
 			})
 		}
 	}
@@ -205,6 +255,9 @@ func thousands(n int) string {
 func plural(n int, word string) string {
 	if n == 1 {
 		return "1 " + word
+	}
+	if strings.HasSuffix(word, "ss") {
+		return thousands(n) + " " + word + "es" // addresses
 	}
 	return thousands(n) + " " + word + "s"
 }

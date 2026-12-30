@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/ultradevx/oopsdex/internal/dashboard"
 	"github.com/ultradevx/oopsdex/internal/packages"
 )
 
@@ -18,10 +19,13 @@ const (
 )
 
 // printPackageList says what was found in the project, and what is sent.
-func printPackageList(w io.Writer, l packages.List) {
+// offline is the file with the known problems, or empty if it asks for them.
+func printPackageList(w io.Writer, l packages.List, offline string) {
 	fmt.Fprintf(w, "Found %s of packages: %s\n", plural(len(l.Files), "list"), someFiles(l.Files))
 	fmt.Fprintln(w, "Lists in folders for tests are left out.")
-	if n := len(l.Packages); n > 0 {
+	if n := len(l.Packages); n > 0 && offline != "" {
+		fmt.Fprintf(w, "Looking for %s in %s. Nothing is sent.\n", plural(n, "package"), printable(offline))
+	} else if n > 0 {
 		who, gets := "OSV.dev", "It gets"
 		if slices.ContainsFunc(l.Packages, func(p packages.Package) bool { return p.Ecosystem == "Packagist" }) {
 			who, gets = "OSV.dev and Packagist", "They get"
@@ -50,43 +54,51 @@ func someFiles(files []string) string {
 	return text
 }
 
-func printPackages(w io.Writer, l packages.List, results []packages.Result) {
+// printPackages shows the packages with problems. all says where the ones are that don't
+// fit, like "--json shows all".
+func printPackages(w io.Writer, l packages.List, results []packages.Result, all string) {
 	problems := 0
 	for i, r := range results {
 		problems += len(r.Problems)
 		if i < maxPackages {
-			printPackage(w, r)
+			printPackage(w, r, all)
 		}
 	}
 	if more := len(results) - maxPackages; more > 0 {
-		fmt.Fprintf(w, "… and %s (--json shows all)\n\n", plural(more, "more package"))
+		fmt.Fprintf(w, "… and %s (%s)\n\n", plural(more, "more package"), all)
 	}
 	if len(results) == 0 {
 		fmt.Fprintf(w, "No known security problems in %s. That doesn't prove they are secure:\n", plural(len(l.Packages), "package"))
 		fmt.Fprintln(w, "the lists only have the problems that somebody found and reported.")
 		return
 	}
-	fmt.Fprintf(w, "%s in %d of %s. Your app may not use the part\n",
+	fmt.Fprintf(w, "%s in %d of %s.\n\n",
 		plural(problems, "known security problem"), len(results), plural(len(l.Packages), "package"))
-	fmt.Fprintln(w, "with the problem, so begin with the critical and high ones. Run your tests after an")
-	fmt.Fprintln(w, "update. If a version stays the same, your project asks for exactly that one, or another")
-	fmt.Fprintln(w, "package needs it: change that first.")
+	fmt.Fprintln(w, "- Begin with the critical and high ones. Your app may not use the part with the problem.")
+	fmt.Fprintln(w, "- Run your tests after an update.")
+	fmt.Fprintln(w, "- If a version stays the same, your project or another package asks for exactly that one.")
+	fmt.Fprintln(w, "  Change that first.")
 }
 
-func printPackage(w io.Writer, r packages.Result) {
+func printPackage(w io.Writer, r packages.Result, all string) {
 	fmt.Fprintf(w, "⚠️  %s %s: %s\n", printable(r.Name), printable(r.Version), plural(len(r.Problems), "known security problem"))
 	fmt.Fprintf(w, "   %s\n\n", someFiles(r.Files))
 	for i, p := range r.Problems {
 		if i == maxProblems {
-			fmt.Fprintf(w, "     … and %d more (--json shows all)\n", len(r.Problems)-i)
+			fmt.Fprintf(w, "     … and %d more (%s)\n", len(r.Problems)-i, all)
 			break
 		}
 		fmt.Fprintf(w, "     %-8s  %s\n               %s\n", p.Severity, shorten(printable(p.Title), maxTitle), printable(p.Link))
 	}
-	fmt.Fprintf(w, "\n   Fix:\n")
+	fmt.Fprintln(w)
+	dashboard.Heading(w, "Fix")
 	fix := r.Fix()
 	for _, line := range slices.Concat(strings.Split(fix.Todo, "\n"), fix.Updates, []string{fix.Else}) {
-		if line != "" {
+		switch {
+		case line == "":
+		case slices.Contains(fix.Updates, line):
+			dashboard.Command(w, printable(line))
+		default:
 			fmt.Fprintf(w, "     %s\n", printable(line))
 		}
 	}
@@ -125,6 +137,14 @@ type jsonPackageProblem struct {
 }
 
 func printPackagesJSON(w io.Writer, results []packages.Result) error {
+	enc := json.NewEncoder(w)
+	enc.SetEscapeHTML(false)
+	enc.SetIndent("", "  ")
+	return enc.Encode(packageProblems(results))
+}
+
+// packageProblems lists every problem with its package, as --json and the AI tools get it.
+func packageProblems(results []packages.Result) []jsonPackageProblem {
 	list := []jsonPackageProblem{} // so that nothing found prints [], not null
 	for _, r := range results {
 		if r.Above != "" {
@@ -138,8 +158,5 @@ func printPackagesJSON(w io.Writer, results []packages.Result) error {
 			})
 		}
 	}
-	enc := json.NewEncoder(w)
-	enc.SetEscapeHTML(false)
-	enc.SetIndent("", "  ")
-	return enc.Encode(list)
+	return list
 }

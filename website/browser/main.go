@@ -4,6 +4,7 @@
 //
 //	go run ./website/browser check . ../my-shop   finds risky code, and lists the packages
 //	go run ./website/browser ask . ../list        asks which packages have known problems
+//	go run ./website/browser redact . ../a-log    hides the secrets of the file "log" in it
 //
 // The first folder is the one with the handbook. "ask" doesn't read a project. It needs a folder
 // with the file packages.json, which has the "list" that "check" printed.
@@ -15,11 +16,13 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/ultradevx/oopsdex/internal/check"
 	"github.com/ultradevx/oopsdex/internal/handbook"
 	"github.com/ultradevx/oopsdex/internal/packages"
 	"github.com/ultradevx/oopsdex/internal/project"
+	"github.com/ultradevx/oopsdex/internal/redact"
 )
 
 func main() {
@@ -27,7 +30,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, "Error: use it like this: browser check <folder with the handbook> <project>")
 		os.Exit(2)
 	}
-	run := map[string]func(string, string) (any, error){"check": checkProject, "ask": askAbout}[os.Args[1]]
+	run := map[string]func(string, string) (any, error){"check": checkProject, "ask": askAbout, "redact": redactLog}[os.Args[1]]
 	if run == nil {
 		run = func(string, string) (any, error) { return nil, fmt.Errorf("unknown command %q", os.Args[1]) }
 	}
@@ -45,6 +48,7 @@ type report struct {
 	Files      int       `json:"files"`
 	Others     int       `json:"others"` // only read to look for passwords and keys
 	Unread     []string  `json:"unread"`
+	Unclear    []string  `json:"unclear"` // YAML files with settings that couldn't be checked, and why
 	Findings   []finding `json:"findings"`
 	Packages   list      `json:"packages"`
 }
@@ -97,10 +101,13 @@ func checkProject(book, root string) (any, error) {
 		Packages: list{Files: installed.Files, Direct: installed.Direct, Unclear: installed.Unclear, Elsewhere: installed.Elsewhere}}
 	slices.Sort(out.Unread)
 	out.Unread = slices.Compact(out.Unread)
+	for _, u := range found.Unclear {
+		out.Unclear = append(out.Unclear, u.File+": "+u.Reason)
+	}
 	for _, f := range found.Findings {
 		places := make([]place, len(f.Places))
 		for i, p := range f.Places {
-			places[i] = place(p)
+			places[i] = place{File: p.File, Line: p.Line, Text: p.Text}
 		}
 		out.Findings = append(out.Findings, finding{f.Check.ID, places})
 	}
@@ -156,4 +163,24 @@ func askAbout(_, folder string) (any, error) {
 		out = append(out, one)
 	}
 	return map[string]any{"results": out}, nil
+}
+
+// redactLog hides the secrets of a log for the page share/, with the same code as
+// "oopsdex redact". The page gives it the log as the file "log".
+func redactLog(book, folder string) (any, error) {
+	checks, err := handbook.LoadChecks(os.DirFS(book))
+	if err != nil {
+		return nil, err
+	}
+	f, err := os.Open(filepath.Join(folder, "log"))
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	r := redact.New(checks)
+	var safe strings.Builder
+	if err := redact.Copy(f, &safe, r); err != nil {
+		return nil, err
+	}
+	return map[string]any{"text": safe.String(), "summary": r.Summary(), "counts": r.Counts}, nil
 }

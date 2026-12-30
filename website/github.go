@@ -9,9 +9,12 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 // person is somebody who helped to build Oopsdex.
@@ -126,6 +129,205 @@ func (g github) people() (people []person, commits map[string]string, pictures m
 	return people, made, files, nil
 }
 
+// task is an open task on GitHub that somebody can take, for the page contribute/.
+type task struct {
+	Number int
+	Title  string // without "Small task: ", "Add error: " or "Add an example: " in front
+	Link   string
+	Size   string // small, medium, big or expert, or empty for an entry of the handbook
+	Kind   string // code, error, check, example, fix or translation
+	Know   string // what you should know, from the task, like "Go, a little."
+	Taken  bool   // somebody works on it
+
+	Level  string   // easy, medium, hard or expert, for the filter
+	Skills []string // go, web, tests, tools or nocode, for the words at the task
+	Why    string   // one sentence about what it is: why it matters, the error, or the risky code
+	New    bool     // opened in the last week
+
+	Created  time.Time
+	Author   string // the GitHub name of who opened it
+	Comments int    // somebody may already be interested
+}
+
+// kindNames and levelNames are the words for the kinds and levels below.
+var (
+	kindNames  = map[string]string{"error": "Add an error", "check": "Security check", "example": "Add an example", "fix": "Add a fix", "translation": "Translate the website"}
+	levelNames = map[string]string{"easy": "Easy", "medium": "Medium", "hard": "Hard", "expert": "Expert"}
+)
+
+// skillNames are the words for each skill.
+var skillNames = map[string]string{"go": "Go", "web": "Website", "tests": "Test apps", "tools": "Tools", "nocode": "No Go needed"}
+
+// levels turn the size of a task into how hard it is. An error is one small Markdown file,
+// a security check a pattern with examples. An example or a fix for a check is one small
+// file or a few lines. An expert task needs deep knowledge, and a week
+// or more.
+var levels = map[string]string{"small": "easy", "medium": "medium", "big": "hard", "expert": "expert", "error": "easy", "check": "medium", "example": "easy", "fix": "easy", "translation": "easy"}
+
+// kinds are the starts of a title that say what somebody adds.
+var kinds = map[string]string{"error": "error", "security check": "check", "an example": "example", "a Fix it button": "fix"}
+
+var (
+	taskSize = regexp.MustCompile(`^(Small|Medium|Big|Expert) task: *`)
+	taskKind = regexp.MustCompile(`^Add (error|security check|an example|a Fix it button): *`)
+	taskKnow = regexp.MustCompile(`\*\*You should know:\*\* *([^\n]+)`)
+	taskWhy  = regexp.MustCompile(`(?s)## Why\s+(.+?)(?:\n\s*\n|$)`)
+	taskCode = regexp.MustCompile("(?s)```[a-z]*\\n\\s*([^\\n]+)")
+	taskRisk = regexp.MustCompile(`yet: \*\*([^*]+)\*\*`)
+	mdLink   = regexp.MustCompile(`\[([^\]]+)\]\([^)]*\)`)
+)
+
+// plain turns a bit of Markdown into text: [pre-commit](https://...) becomes pre-commit.
+func plain(markdown string) string {
+	return strings.NewReplacer("`", "", "**", "").Replace(mdLink.ReplaceAllString(markdown, "$1"))
+}
+
+// tasks finds the open tasks that ask for help, the newest first.
+func (g github) tasks() ([]task, error) {
+	var tasks []task
+	for page := 1; ; page++ {
+		var list []struct {
+			Number    int
+			Title     string
+			URL       string `json:"html_url"`
+			Body      string
+			Created   time.Time  `json:"created_at"`
+			Assignees []struct{} `json:"assignees"`
+			User      struct{ Login string }
+			Comments  int
+			Labels    []struct{ Name string }
+			Pull      *struct{} `json:"pull_request"`
+		}
+		if err := g.ask(fmt.Sprintf("/issues?state=open&labels=help%%20wanted&per_page=100&page=%d", page), &list); err != nil {
+			return nil, err
+		}
+		for _, i := range list {
+			if i.Pull != nil {
+				continue // GitHub lists pull requests as issues too
+			}
+			t := task{Number: i.Number, Title: i.Title, Link: i.URL, Kind: "code", Taken: len(i.Assignees) > 0,
+				Created: i.Created, Author: i.User.Login, Comments: i.Comments}
+			if m := taskSize.FindStringSubmatch(t.Title); m != nil {
+				t.Size, t.Title = strings.ToLower(m[1]), t.Title[len(m[0]):]
+			} else if m := taskKind.FindStringSubmatch(t.Title); m != nil {
+				t.Kind, t.Title = kinds[m[1]], t.Title[len(m[0]):]
+			}
+			if t.Kind != "error" {
+				t.Title = upperFirst(t.Title) // an error is a message, so it stays as it is
+			}
+			if m := taskKnow.FindStringSubmatch(i.Body); m != nil {
+				t.Know = plain(strings.TrimSpace(m[1]))
+			}
+			var labels []string
+			for _, l := range i.Labels {
+				labels = append(labels, l.Name)
+				switch {
+				case l.Name == "new error" && t.Kind == "code":
+					t.Kind = "error"
+				case l.Name == "new security check" && t.Kind == "code":
+					t.Kind = "check"
+				case l.Name == "translation":
+					t.Kind = "translation"
+				}
+			}
+			t.Level = levels[t.Size]
+			if t.Kind != "code" {
+				t.Level = levels[t.Kind]
+			}
+			if t.Level == "" {
+				// A task with another title still needs a level, or no filter finds it.
+				t.Level = "medium"
+				if slices.Contains(labels, "good first issue") {
+					t.Level = "easy"
+				}
+			}
+			t.Skills = skillsOf(t, labels)
+			t.Why = whyOf(t.Kind, i.Body)
+			t.New = !i.Created.IsZero() && time.Since(i.Created) < 7*24*time.Hour
+			tasks = append(tasks, t)
+		}
+		if len(list) < 100 {
+			return tasks, nil
+		}
+	}
+}
+
+// upperFirst starts a title with a big letter, but not with the name of a command.
+func upperFirst(title string) string {
+	first, _, _ := strings.Cut(title, " ")
+	if first == "oopsdex" || first == "eval" || title == "" {
+		return title
+	}
+	r, size := utf8.DecodeRuneInString(title)
+	return string(unicode.ToUpper(r)) + title[size:]
+}
+
+// skillsOf says what somebody needs to know for a task, from its labels and its text.
+func skillsOf(t task, labels []string) []string {
+	have := map[string]bool{}
+	for _, l := range labels {
+		switch l {
+		case "go":
+			have["go"] = true
+		case "website", "accessibility":
+			have["web"] = true
+		case "test app":
+			have["tests"] = true
+		case "integration", "packaging":
+			have["tools"] = true
+		case "documentation":
+			have["nocode"] = true
+		}
+	}
+	know := strings.ToLower(t.Know)
+	if t.Kind != "code" || strings.Contains(know, "no go needed") || strings.Contains(know, "go isn't needed") {
+		have["nocode"], have["go"] = true, false
+	}
+	if len(have) == 0 && regexp.MustCompile(`\bGo\b`).MatchString(t.Know) {
+		have["go"] = true
+	}
+	var skills []string
+	for _, s := range []string{"go", "web", "tests", "tools", "nocode"} {
+		if have[s] {
+			skills = append(skills, s)
+		}
+	}
+	return skills
+}
+
+// whyOf finds one sentence that says what a task is about: the start of "Why" for code, the
+// message for an error, the risk for a security check, and the line of code for an example or
+// a fix.
+func whyOf(kind, body string) string {
+	var text string
+	switch kind {
+	case "error", "example", "fix":
+		if m := taskCode.FindStringSubmatch(body); m != nil {
+			text = m[1]
+		}
+	case "check":
+		if m := taskRisk.FindStringSubmatch(body); m != nil {
+			text = m[1]
+		}
+	default:
+		if m := taskWhy.FindStringSubmatch(body); m != nil {
+			text = strings.Join(strings.Fields(plain(m[1])), " ")
+			// The first sentence is enough. One that ends inside of quotes isn't the end.
+			for i := range text {
+				if strings.HasPrefix(text[i:], ". ") && strings.Count(text[:i], `"`)%2 == 0 {
+					text = text[:i+1]
+					break
+				}
+			}
+		}
+	}
+	text = strings.TrimSpace(text)
+	if r := []rune(text); len(r) > 160 {
+		text = string(r[:157]) + "..."
+	}
+	return text
+}
+
 // addOnline adds what isn't in the repository.
 func (s *site) addOnline() (err error) {
 	g := github{"https://api.github.com/repos/ultradevx/oopsdex", os.Getenv("GH_TOKEN")}
@@ -141,11 +343,31 @@ func (s *site) addOnline() (err error) {
 		return err
 	}
 	s.addAuthors(added, made)
+	s.addTimes(added)
+	if s.Tasks, err = g.tasks(); err != nil {
+		return err
+	}
 	return s.addNews()
 }
 
-// addedBy returns the commit that added each file of the handbook.
-func addedBy() (map[string]string, error) {
+// commit is what we need to know about the commit that added a file.
+type commit struct {
+	ID   string
+	Time time.Time // when it was merged
+}
+
+// addTimes says when each entry was added.
+func (s *site) addTimes(added map[string]commit) {
+	for _, list := range [][]entry{s.Errors, s.Checks} {
+		for i := range list {
+			list[i].Added = added["handbook/"+list[i].Path+".md"].Time
+		}
+	}
+}
+
+// addedBy returns the commit that added each file of the handbook. A file that only got another
+// name isn't new, so it has none.
+func addedBy() (map[string]commit, error) {
 	git := func(args ...string) (string, error) {
 		out, err := exec.Command("git", args...).Output()
 		if err != nil {
@@ -157,31 +379,36 @@ func addedBy() (map[string]string, error) {
 	if short, err := git("rev-parse", "--is-shallow-repository"); err != nil || short == "true" {
 		return nil, errors.Join(err, errors.New("to know who added an entry, the website needs all commits: git fetch --unshallow"))
 	}
-	log, err := git("log", "--diff-filter=A", "--format=commit %H", "--name-only", "--", "handbook")
+	log, err := git("log", "--diff-filter=A", "--format=commit %H %cI", "--name-only", "--", "handbook")
 	if err != nil {
 		return nil, err
 	}
-	added := map[string]string{}
-	commit := ""
+	added := map[string]commit{}
+	var last commit
 	for _, line := range strings.Split(log, "\n") {
-		if id, ok := strings.CutPrefix(line, "commit "); ok {
-			commit = id
+		if text, ok := strings.CutPrefix(line, "commit "); ok {
+			id, at, _ := strings.Cut(text, " ")
+			day, err := time.Parse(time.RFC3339, at)
+			if err != nil {
+				return nil, err
+			}
+			last = commit{id, day}
 		} else if line != "" {
-			added[line] = commit // the oldest one is the last
+			added[line] = last // the oldest one is the last
 		}
 	}
 	return added, nil
 }
 
 // addAuthors shows on each page who added it.
-func (s *site) addAuthors(added, made map[string]string) {
+func (s *site) addAuthors(added map[string]commit, made map[string]string) {
 	people := map[string]*person{}
 	for i := range s.People {
 		people[s.People[i].Name] = &s.People[i]
 	}
 	for _, list := range [][]entry{s.Errors, s.Checks} {
 		for i := range list {
-			list[i].Author = people[made[added["handbook/"+list[i].Path+".md"]]]
+			list[i].Author = people[made[added["handbook/"+list[i].Path+".md"].ID]]
 		}
 	}
 }

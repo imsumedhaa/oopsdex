@@ -4,23 +4,39 @@
 
 <p align="center"><b>Find out what is wrong with your app, why, and how to fix it.</b></p>
 
+<p align="center">
+<a href="https://github.com/ultradevx/oopsdex/releases/latest"><img src="https://img.shields.io/github/v/release/ultradevx/oopsdex?label=release&color=ff4b33" alt="Newest release"></a>
+<a href="https://github.com/ultradevx/oopsdex/actions/workflows/ci.yml"><img src="https://github.com/ultradevx/oopsdex/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
+<a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-ff4b33" alt="License: MIT"></a>
+</p>
+
 Oopsdex is a handbook of problems written by developers, for every stack:
 Laravel, Django, Node, Docker, Go, Rust… Point it at a log or paste an error, and
 get the cause and the fix. Point it at your project, and it shows possible
 security problems in the code, known ones in the packages it installs, and the
 outside addresses that it talks to.
 
-> 🚧 **Early stage.** `oopsdex explain`, `run`, `check`, `packages`, `watch` and `dashboard` work, and the
-> handbook is small but growing. [Add an error you have solved](CONTRIBUTING.md#adding-an-error).
+- **Reviewed:** a developer looked at every fix, and [many are proven on a real app](labs/evidence/README.md).
+- **Private:** it runs on your computer, also without internet. Your code and logs stay there.
+- **Always the same answer,** also in your CI and inside your AI tool.
 
-**[Paste your error](https://ultradevx.github.io/oopsdex/)** or **[check your project](https://ultradevx.github.io/oopsdex/check/)** on our website, without installing anything. Your code stays on your device.
-**[Join us on Discord](https://discord.gg/KgAMnmDbje)** to ask questions, share an error or build with us.
+Four ways to start:
 
-<p align="center"><img src="docs/demos/oopsdex.gif" width="880" alt="Oopsdex in a terminal. First it explains a pasted database error of Laravel. Then it runs npm run build, which fails, and explains why below the output. Then it watches the log of a running app and explains each new error once. Last, it finds an SQL injection in a small project."></p>
+- **[Paste your error](https://oopsdex.ultradevx.dev/)** or **[check your project](https://oopsdex.ultradevx.dev/check/)** on the website, without installing anything. Your code stays on your device.
+- **[Get it for VS Code](https://marketplace.visualstudio.com/items?itemName=ultradevx.oopsdex)**: it underlines possible security problems while you work.
+- **[Connect it in Claude](https://claude.ai/directory/oopsdex)**: ask about an error in the Claude app, without installing anything.
+- **[Install it](#install)** for your terminal.
+
+> 🚧 **Oopsdex is young, and your help matters.** It knows more than 470 errors and has more than 90
+> security checks, and a lot is still missing.
+> **[Pick a task](https://oopsdex.ultradevx.dev/contribute/)**: many are one small text file, and good
+> for a first pull request. Questions are welcome on [Discord](https://discord.gg/KgAMnmDbje).
+
+<p align="center"><img src="docs/demos/oopsdex.gif" width="880" alt="Oopsdex in a terminal. First somebody pastes a database error of Laravel into its start screen, and it shows the cause and the fix. Then it runs npm run build, which fails, and explains why below the output. Then it watches the log of a running app and explains each new error once. Last, it finds an SQL injection in a small project."></p>
 
 ## Install
 
-The [install page](https://ultradevx.github.io/oopsdex/install/) has one command for each system.
+The [install page](https://oopsdex.ultradevx.dev/install/) has one command for each system.
 
 **Download it** (you don't need Go):
 
@@ -37,16 +53,21 @@ files aren't signed yet, so Windows or macOS may warn you the first time. ARM
 versions and checksums are on the
 [releases page](https://github.com/ultradevx/oopsdex/releases/latest).
 
-**Or install it with [Go](https://go.dev/dl/)** 1.24 or newer:
+**To see that a file really comes from here,** ask GitHub or [cosign](https://docs.sigstore.dev/cosign/system_config/installation/).
+[Check a download](docs/check-a-download.md) explains it, and how to build exactly the same file from
+the code.
 
 ```sh
-go install github.com/ultradevx/oopsdex@latest
+gh attestation verify oopsdex_linux_amd64 --repo ultradevx/oopsdex
+
+# For releases after v0.24.0, without an account. Also download oopsdex_linux_amd64.sigstore.json
+cosign verify-blob oopsdex_linux_amd64 --bundle oopsdex_linux_amd64.sigstore.json \
+  --certificate-identity-regexp '^https://github\.com/ultradevx/oopsdex/\.github/workflows/release\.yml@refs/' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 
-**To update,** run `oopsdex update`. It asks GitHub for the newest version and shows the
-command for your computer.
-
-## Use
+**Or start it with npx**, without installing it, if you have [Node.js](https://nodejs.org). Each
+command below works like this too:
 
 ```sh
 oopsdex explain storage/logs/laravel.log     # a log file
@@ -80,516 +101,194 @@ oopsdex list php --json                      # the same fields for one stack
 oopsdex show missing-app-key                 # one entry
 
 oopsdex update                               # is there a newer version? (needs internet)
+npx oopsdex check
 ```
 
-**To complete commands and entries with the Tab key,** add one line to the settings of your
-shell, and open a new terminal. Then `oopsdex show missing-a` + Tab gives `missing-app-key`.
+**Or use it with [Docker](docs/docker.md)**, without installing it:
 
-| Shell | File | Line |
-| --- | --- | --- |
-| Bash | `~/.bashrc` | `eval "$(oopsdex completion bash)"` |
-| Zsh | `~/.zshrc` | `eval "$(oopsdex completion zsh)"` |
-| fish | `~/.config/fish/config.fish` | `oopsdex completion fish \| source` |
-| PowerShell | the file that `$PROFILE` shows | `oopsdex completion powershell \| Out-String \| Invoke-Expression` |
-
-For scripts and CI, add `--json` to `explain`, `run`, `check`, `packages`, `watch` or `show`. `explain` exits with 0 if
-it knows the error and 1 if not, also if it only found a similar one. `check` exits with 0 if it found nothing and 1 if
-it found possible problems, and `packages` does the same. `watch` exits with 1 if there is an address that you should
-look at. 2 always means that something went wrong.
-
-## The problem
-
-Every developer loses hours to errors like these:
-
-```
-SQLSTATE[HY000] [2002] Connection refused
-npm error code ERESOLVE
-ModuleNotFoundError: No module named 'cv2'
-toomanyrequests: You have reached your pull rate limit
+```sh
+docker run --rm -v "$PWD:/src" ghcr.io/ultradevx/oopsdex check
 ```
 
-The fix is usually known. Someone, somewhere, already solved it. But the
-answer is scattered across Stack Overflow threads, GitHub issues and old blog
-posts, and the real error is often buried in a long build log or a huge log
-file.
+**Or install it with [Scoop](https://scoop.sh)** on Windows:
 
-## How Oopsdex helps
-
-```
-$ oopsdex explain storage/logs/laravel.log
-
-❌ Laravel can't reach the database server
-   SQLSTATE[HY000] [2002] Connection refused (Connection: mysql, Host: 127.0.0.1, …
-   (line 1,204, seen on 37 lines, last on line 9,881)
-
-   Cause:
-     Nothing is listening on the database host and port from your settings. The
-     database is stopped, or `DB_HOST` or `DB_PORT` is wrong.
-
-   Fix:
-     1. Check that the database is running.
-     2. Check `DB_HOST` and `DB_PORT` in `.env`. The error message shows the values
-        Laravel really used.
-     …
+```powershell
+scoop bucket add oopsdex https://github.com/ultradevx/oopsdex
+scoop install oopsdex
 ```
 
-- **Works with any failure output:** error logs, build logs, CI logs, test
-  output, or an error you paste in.
-- **Reads huge log files** without loading them into memory, and shows an error
-  that repeats 1,000 times only once.
-- **Explains each error:** what it means, why it happens and how to fix it.
-- **Explains errors while you work.** Run `oopsdex explain --follow <log file>` in a second
-  terminal. It explains each new error in the moment it happens. If the same error comes
-  again, it only counts it. Ctrl+C ends it.
-- **Explains a command when it fails.** `oopsdex run -- npm run build` runs the command as
-  usual, with its output and colors. If it fails, Oopsdex explains the known errors below the
-  output. If it works, Oopsdex says nothing. The exit code stays the command's own, so it
-  also works in scripts and CI:
-  ```yaml
-  - run: oopsdex run -- npm test
-  ```
-  With `--json`, the explanation has the same fields as `explain --json`. It goes to standard
-  error, on a new line after whatever the command wrote there, so the command's standard output
-  stays as it is. An unknown error gives `[]`.
+**Or install a package** on Linux, which also sets up the Tab key. The
+[releases page](https://github.com/ultradevx/oopsdex/releases/latest) has one for Ubuntu and Debian
+(`.deb`) and one for Fedora (`.rpm`), each for Intel and ARM:
 
-  Some commands write the real error to a log, like many Laravel commands. With
-  `--log <file>`, Oopsdex also explains the errors that the command added to that log while it
-  ran, not the old ones. The log doesn't need to exist yet:
-  ```sh
-  oopsdex run --log storage/logs/laravel.log -- php artisan migrate
-  ```
-  With `--json`, the errors from the log have its name in `file`.
-- **Finds similar errors** if the message is a bit different or has a typing mistake. It
-  always says when it isn't sure.
-- **Runs on your computer.** The handbook is built into the program, so
-  `explain` works offline. Your logs never leave your machine.
-
-## Security checks
-
-```
-$ oopsdex check
-
-Found: Express, Node.js
-Read 12 code files. Tests and installed packages are left out.
-Looked for passwords and keys in 9 other files too.
-
-⚠️  Possible problem: A JavaScript variable is put directly into an SQL query
-   core/appHandler.js:10
-     var query = "SELECT name,id FROM Users WHERE login='" + req.body.login + "'";
-
-   Risk:
-     If the variable comes from a visitor, they can change the query. They could
-     read other people's data, log in as someone else or delete tables.
-
-   Fix:
-     1. Write a placeholder and pass the value separately:
-     …
+```sh
+sudo apt install ./oopsdex_*.deb
+sudo dnf install ./oopsdex-*.rpm
 ```
 
-There are checks for Laravel/PHP, Node.js/React, Django/Python, Go and Rust, for problems
-like SQL injection, unescaped HTML and system commands built from input.
+**Or use it with [Nix](https://nixos.org)** on Linux, or on a Mac with an Apple chip. It builds the
+newest code:
 
-**[Do the same in your browser](https://ultradevx.github.io/oopsdex/check/)**, without installing
-anything. Open a folder, a ZIP or a file like `package-lock.json`. Your code stays on your device:
-
-![The page shows an AWS key in the code, with the key hidden, the risk and the fix](docs/check.png)
-
-**Passwords and keys** are found in every language and in settings files: keys of AWS, Stripe,
-GitHub and AI services, private keys, and passwords in the code. Oopsdex never shows them,
-only the place:
-
-```
-⚠️  Possible problem: An AWS access key is in the code
-   src/upload.js:3
-     const s3 = new S3Client({ credentials: { accessKeyId: "AKIA[hidden]", …
+```sh
+nix run github:ultradevx/oopsdex -- check    # once, without installing it
+nix profile install github:ultradevx/oopsdex
 ```
 
-A file that Git ignores, like your own `.env`, is fine. If Git does **not** ignore it, Oopsdex
-tells you. It only reads the files as they are now, not the old commits.
+**Or install it with [Go](https://go.dev/dl/)** 1.25 or newer:
 
-**What it can't do:** Oopsdex reads one line at a time. It doesn't know where a value
-comes from, so some results are fine, and it misses problems that it has no pattern
-for. "Nothing found" doesn't mean that an app is secure. If a result is fine, add a
-comment to the line: `oopsdex:ignore` and the reason.
+```sh
+go install github.com/ultradevx/oopsdex@latest
+```
+
+**To update,** run `oopsdex update`. It asks GitHub for the newest version and shows the
+command for your computer. If you downloaded Oopsdex from GitHub, `oopsdex update --install` does
+it for you: it checks the download with `checksums.txt` before it replaces anything.
+
+## Use
+
+Type `oopsdex` in your project. Paste an error, or choose from the menu:
+
+![The start screen of Oopsdex: its name with two eyes, a line to paste an error in, and a menu](docs/start.png)
 
 **Leave out files and folders**, like examples with unsafe code on purpose. Give `--exclude`
 once for each pattern, to `check` , `watch` or `dashboard`:
+Everything also works as a command:
 
 ```sh
-oopsdex check --exclude "examples/**" --exclude "*.min.js"
+oopsdex explain storage/logs/laravel.log     # the errors in a log, with their causes and fixes
+oopsdex explain "npm error code ERESOLVE"    # an error you paste
+oopsdex run -- npm run build                 # run a command, and explain its errors if it fails
+oopsdex explain                              # the last command that failed, with a hook in your shell
+oopsdex watch --docker shop-app-1            # the errors of a container, as they happen
+oopsdex check                                # possible security problems in this folder
+oopsdex check --since main                   # only on the lines that you changed
+oopsdex packages                             # known security problems in installed packages
+oopsdex doctor                               # everything at once, one line for each part
 ```
 
-- Patterns are for paths in the checked folder, with `/`. On Windows, `\` works too.
-- `*` and `?` stay within one folder, `**` stands for any number of folders, and `[abc]`
-  means one of these letters.
-- A pattern without `/`, like `fixtures`, fits a file or folder of that name anywhere. With
-  `/` at the end, like `fixtures/`, it fits only folders.
-- A pattern with `/` in it, like `docs/*.php` or `./app.js`, starts at the checked folder.
-- What is left out also doesn't count for the list of frameworks, the versions of `--online`
-  and the logs of the dashboard.
+**[All commands](docs/commands.md)**, also for scripts, the Tab key and
+[the hook for your shell](docs/commands.md#the-last-command-that-failed).
 
-Put patterns in quotes, so that your shell doesn't change them.
+## What it can do
 
-**On GitHub, for every pull request:** save this as `.github/workflows/oopsdex.yml`. It shows each
-possible problem at its line:
-
-```yaml
-name: Oopsdex
-on: pull_request
-permissions:
-  contents: read
-jobs:
-  check:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: ultradevx/oopsdex@main
-        with:
-          folder: .     # the folder of your project
-          fail: false   # only show the problems. Without this line, the job fails
-```
-
-It downloads the newest version of Oopsdex, and your code stays on the computer of GitHub that
-runs the job. GitHub shows at most 10 problems at their line. The summary of the run has all.
-
-## Packages with known problems
-
-Most of the code in your app isn't yours: it comes from packages. When somebody finds a
-security problem in one, it goes on a public list. This shows which of yours are on it:
-
-```
-$ oopsdex packages
-
-Found 1 list of packages: package-lock.json
-Lists in folders for tests are left out.
-Asking OSV.dev about 412 packages. It gets the names and versions, and nothing else.
-
-⚠️  lodash 4.17.15: 5 known security problems
-   package-lock.json
-
-     high      Command Injection in lodash
-               https://osv.dev/vulnerability/GHSA-35jh-r3h4-6jhm
-     …
-
-   Fix:
-     Update to 4.18.1 or newer:
-     npm update lodash
-```
-
-One command for all of these, also if your project has several:
-
-| Language | Lists it reads |
+| Feature | What it does |
 | --- | --- |
-| JavaScript | `package-lock.json`, `yarn.lock`, `pnpm-lock.yaml`, `bun.lock` |
-| PHP | `composer.lock` |
-| Python | `requirements.txt`, `uv.lock`, `poetry.lock` |
-| Go, Rust | `go.mod`, `Cargo.lock` |
+| <a id="how-oopsdex-helps"></a>**[Explain errors](docs/commands.md#explain-errors)** | From logs, builds, tests and CI, also while your app runs. It knows [errors](https://oopsdex.ultradevx.dev/errors/) of more than 50 languages and tools |
+| <a id="security-checks"></a>**[Find security problems](docs/security-checks.md)** | [In your code](https://oopsdex.ultradevx.dev/security/), like SQL injection, and passwords and keys in every file. Some it can fix by itself |
+| <a id="packages-with-known-problems"></a>**[Check your packages](docs/packages-and-addresses.md#packages-with-known-problems)** | Shows which ones have known security problems, and the command to update them. It also works [without internet](docs/packages-and-addresses.md#packages-with-known-problems). [The news](https://oopsdex.ultradevx.dev/news/) has new ones every hour |
+| <a id="who-does-your-app-talk-to"></a>**[See who your app talks to](docs/packages-and-addresses.md#who-does-your-app-talk-to)** | Every outside address in your code, and the ones it contacts while it runs |
+| <a id="everything-at-once"></a>**[Look at the whole project](docs/commands.md#everything-at-once)** | `oopsdex doctor` gives one line for the code, logs, packages, versions and services |
+| <a id="share-a-log-without-its-secrets"></a>**[Share a log safely](docs/commands.md#share-a-log-without-its-secrets)** | Hides passwords, keys, emails, IP addresses, card numbers and IBANs first |
+| <a id="dashboard"></a>**[Dashboard](docs/dashboard.md)** | Errors, security problems and the requests to your app, in one terminal screen |
+| <a id="in-github-actions"></a>**[GitHub Actions](docs/github-actions.md)** | Explains why a job failed, and shows security problems in every pull request |
+| <a id="in-gitlab"></a>**[GitLab](docs/gitlab.md)** | Shows security problems in every merge request |
+| <a id="in-azure-and-bitbucket"></a>**[Azure Pipelines and Bitbucket](docs/azure-and-bitbucket.md)** | Shows security problems in every run or pull request |
 
-**It needs internet, and it says what it sends:** the names and versions of your packages, to
-[OSV.dev](https://osv.dev), a free public list that Google runs. For PHP, it also asks
-[Packagist](https://packagist.org), where the packages come from, because new problems are
-there days earlier. Your code, your file names and the name of your project stay on your
-computer.
+Oopsdex runs on your computer. `explain` and `check` work offline, and your code and logs never
+leave it. The few commands that need the internet say what they send.
 
-**Names of private packages aren't sent** if the list says that they come from another place,
-like a private registry, or if your settings say it: `.npmrc`, `.yarnrc.yml`,
-`pnpm-workspace.yaml`, `--index-url` in requirements files, and `GOPRIVATE`. With
-`--extra-index-url`, nobody can tell which packages come from there, so all names are sent.
+**It doesn't find everything.** Oopsdex reads code line by line, so some results are fine, and
+"nothing found" doesn't mean that an app is secure. For SQL injection in JavaScript and TypeScript,
+it also follows a value inside one function, from the request of a visitor to the query. It
+[can't follow a value](docs/security-checks.md#following-a-value) into another function or file.
 
-## Who does your app talk to?
+## In VS Code
 
-`oopsdex watch` lists every outside address in your code and settings, with the file
-and line:
+The [Oopsdex extension](editors/vscode) underlines possible security problems while you write,
+with the risk and the fix. It also explains an error that you select. It uses the program, so
+[install Oopsdex](#install) first.
 
-```
-$ oopsdex watch
+- **VS Code:** get it on the [Marketplace](https://marketplace.visualstudio.com/items?itemName=ultradevx.oopsdex).
+- **VSCodium, Cursor and Windsurf:** get it on [Open VSX](https://open-vsx.org/extension/ultradevx/oopsdex).
 
-Read 42 files and found 4 outside addresses.
-Tests, documentation, installed packages and links to click are left out.
+To try it, open the [`examples`](examples) folder. It has a small, real file for each security
+check.
 
-⚠️  Look at these
-   webhook.site  (Webhook.site: shows the requests that it receives)
-     Whoever made this address can read everything that is sent to it. It is for tests, not for a finished app.
-     app/Jobs/SendReport.php:31
+## In Neovim
 
-❔ Do you know these?
-   api.some-company.com
-     app/Services/Rates.php:12
-   my-shop.s3.amazonaws.com  (Amazon Web Services: files, databases and servers)
-     Anybody can get an address or an account there. Check that this one is yours.
-     config/filesystems.php:52
+The [Oopsdex plugin](editors/neovim) explains the error under the cursor or in the selected lines:
+`:Oopsdex` shows the cause and the fix in a small window. It uses the program too.
 
-✅ Known
-   api.stripe.com  (Stripe: payments)
-     app/Services/Payment.php:20
-```
+## In JetBrains IDEs
 
-It also points out bare IP addresses, `http://` without encryption, and addresses that
-are written to look like another one, like `https://api.stripe.com@other.com`. It shows
-only the name of the computer, never the whole address, because that can contain a key.
+The [Oopsdex plugin](editors/jetbrains) for IntelliJ IDEA, PhpStorm, PyCharm and the others explains
+an error that you select in the editor, the console or the terminal. It uses the program too.
 
-**What it can't do:** it reads only your own code, not installed packages. It can't show an
-address that the app puts together while it runs, or one that somebody hides on purpose. If
-an address is fine, add `oopsdex:ignore` and the reason in a comment.
+## In other editors
 
-### While your app runs
+`oopsdex lsp` is a language server: it shows possible security problems while you write, in every
+editor that knows LSP. **[Add it to Neovim, Helix or Emacs](docs/editors.md).** For Zed, there is an
+[extension](editors/zed).
 
-Put `--` and the command that starts your app after it. Then use your app, and stop it as
-usual, for example with Ctrl+C:
+## In your browser
 
-```
-$ oopsdex watch -- npm run dev
-
-oopsdex: ✅ api.stripe.com  (Stripe: payments)
-oopsdex: ❔ stats.some-company.com
-^C
-oopsdex: the app contacted 2 outside addresses.
-
-❔ Do you know these?
-   stats.some-company.com
-     4 connections
-     Not found in your code. An installed package or a tool can be the reason.
-
-✅ Known
-   api.stripe.com  (Stripe: payments)
-     1 connection
-     src/payment.js:20
-```
-
-This also shows what **installed packages** contact. It works by giving your app a proxy on
-your own computer. It sees which computer the app talks to, but not the content, because
-that is encrypted. Nothing is saved or sent to us.
-
-| Works | Doesn't use the proxy, so it isn't shown |
-| --- | --- |
-| Node.js 22.21, 24 or newer: `fetch`, `http`, `https` | Older versions of Node.js |
-| PHP: Laravel's `Http`, Guzzle, `curl` | PHP: `file_get_contents` |
-| Python: `requests`, `httpx`, `urllib` | Python: `aiohttp` |
-| Go: `net/http`. Rust: `reqwest` | Databases, Java, and what the browser itself loads |
-
-Harmful code can avoid the proxy on purpose. So an empty list doesn't prove that an app is
-safe.
-
-The known services are small files in [`handbook/services/`](handbook/services).
-[Add one that you use](CONTRIBUTING.md#adding-a-service): it takes five minutes.
-
-## Dashboard
-
-`oopsdex dashboard` finds the logs of your project, and shows the known errors and the
-possible security problems in one terminal screen:
-
-![The dashboard shows six errors of the project my-shop, with the file of each one](docs/dashboard.png)
-
-Press Enter to see the cause or risk, the fix and every place. It reads `*.log` in the
-project folder and in folders called `log` or `logs` (like Laravel's `storage/logs`),
-plus `npm-debug.log` and `yarn-error.log`. It never changes your files and works offline.
-Of a very large log, it reads the last 20 MB; `oopsdex explain` reads all of it.
-
-### The requests to your app
-
-Start your app as usual. Then give the dashboard its port, the number at the end of its
-address:
-
-```
-oopsdex dashboard --app 8000
-```
-
-It shows you a second address for your app, like `http://localhost:18000`. Use your app
-there, and each request appears in the dashboard. Enter shows what was sent and what the
-app answered, laid out to be read:
-
-![A login request that failed. The password is hidden](docs/requests.png)
-
-- **It works with every framework,** and you don't change anything in your app.
-- **Secrets are hidden:** what looks like a password, token or cookie. Oopsdex can't know
-  every secret, and names or emails stay visible. Look before you share your screen.
-- **Nothing is saved.** The newest 200 requests stay in memory until you quit.
-- **Only your own computer can open it.** It is for development, not for live websites.
-
-Scripts, styles and images are left out unless they fail. Requests that a page sends
-straight to another address, like an API on another port, don't appear.
+Select an error on a page, right-click it and choose **Explain with Oopsdex**: a small window
+shows the cause and the fix. The [extension for Chrome and Firefox](editors/browser) works
+offline and without the program, can't read your pages, and sends nothing anywhere.
 
 ## In your AI tools (MCP)
 
-AI tools like Claude Code, Cursor, VS Code, Codex and Gemini CLI can use the handbook directly, through the
-[Model Context Protocol](https://modelcontextprotocol.io). When your build fails, the AI then
-looks up the tested fix instead of guessing. `oopsdex mcp` gives them four tools:
+With Oopsdex, your AI tool looks up a reviewed fix instead of guessing, and checks code for
+possible security problems.
 
-| Tool | What it does |
+| AI tool | How to add it |
 | --- | --- |
-| `explain_error` | Explains an error message, the output of a command, or a log file of the project |
-| `search_handbook` | Finds entries with a few words, like "laravel csrf" |
-| `get_entry` | Returns one entry: the cause and the fix, or the risk and the fix |
-| `check_project` | Finds possible security problems in the code, with file, line, risk and fix |
+| Claude app | [Connect it in Claude's directory](https://claude.ai/directory/oopsdex), without installing anything |
+| Claude Code | `claude mcp add oopsdex -- oopsdex mcp` |
+| Codex | `codex mcp add oopsdex -- oopsdex mcp` |
+| Gemini CLI | `gemini mcp add oopsdex oopsdex mcp` |
+| ChatGPT | Add `https://oopsdex-mcp.ultradevx.dev/mcp` as a connector |
+| Cursor, VS Code, Claude Desktop | [Add a few lines, or open one file](docs/ai-tools.md) |
 
-All four only read, use no internet, and only read files in the folder of the project.
-Install Oopsdex first, then add it to your AI tool:
+The commands use the program on your computer, so [install it](#install) first. It can check your
+whole project. In the Claude app and ChatGPT, Oopsdex runs online: it only sees what the AI tool
+sends to it, and saves nothing.
 
-**Claude Code**, in the folder of your project:
-
-```sh
-claude mcp add oopsdex -- oopsdex mcp
-```
-
-**Cursor**, in `.cursor/mcp.json` of your project:
-
-```json
-{ "mcpServers": { "oopsdex": { "command": "oopsdex", "args": ["mcp", "${workspaceFolder}"] } } }
-```
-
-**VS Code**, in `.vscode/mcp.json` of your project:
-
-```json
-{ "servers": { "oopsdex": { "type": "stdio", "command": "oopsdex", "args": ["mcp", "${workspaceFolder}"] } } }
-```
-
-**Codex:**
-
-```sh
-codex mcp add oopsdex -- oopsdex mcp
-```
-
-**Gemini CLI**, in the folder of your project. Gemini only uses it in folders that you trust:
-
-```sh
-gemini mcp add oopsdex oopsdex mcp
-```
-
-**Claude Desktop:** download [oopsdex.mcpb](https://github.com/ultradevx/oopsdex/releases/latest/download/oopsdex.mcpb)
-and open it. Claude Desktop installs it and asks for the folder of your project. You don't
-need to install Oopsdex for this. Or add it to `claude_desktop_config.json` yourself, with the
-folder:
-
-```json
-{ "mcpServers": { "oopsdex": { "command": "oopsdex", "args": ["mcp", "/path/to/your/project"] } } }
-```
-
-Oopsdex is also in the official [MCP Registry](https://registry.modelcontextprotocol.io), as
-`io.github.ultradevx/oopsdex`, so AI tools that search it can find it. On
-[Glama](https://glama.ai/mcp/servers/ultradevx/oopsdex), you can see its tools and try it in
-the browser before you install it:
+<a id="skills-for-claude-code"></a>**[All AI tools, step by step](docs/ai-tools.md)**. There are
+also [eight skills](docs/ai-tools.md#skills-for-claude-code) for Claude Code and
+[for the Claude app](docs/ai-tools.md#in-the-claude-app).
 
 [![ultradevx/oopsdex MCP server](https://glama.ai/mcp/servers/ultradevx/oopsdex/badges/score.svg)](https://glama.ai/mcp/servers/ultradevx/oopsdex)
 
-**Online, without installing:** add this address as a connector, for example in the Claude app
-under Settings → Connectors → Add custom connector, or in ChatGPT:
-
-```
-https://oopsie.oopsdex.workers.dev/mcp
-```
-
-In Claude Code: `claude mcp add --transport http oopsdex https://oopsie.oopsdex.workers.dev/mcp`.
-In Codex: `codex mcp add oopsdex --url https://oopsie.oopsdex.workers.dev/mcp`. In Gemini CLI:
-`gemini mcp add --transport http oopsdex https://oopsie.oopsdex.workers.dev/mcp`. The online version has
-`explain_error`, `search_handbook`, `get_entry` and `check_code`, which checks a piece of code that
-you give it. It can't read your files, so it has no `check_project`. What you send goes to our
-server on Cloudflare, which saves nothing: see [privacy](https://ultradevx.github.io/oopsdex/privacy/).
-
-If the AI tool can't find `oopsdex`, write its whole path in `command`, like
-`/usr/local/bin/oopsdex`. Like the skills below, the AI tool sends what the tools return to
-its AI model.
-
-## Skills for Claude Code
-
-If you use [Claude Code](https://code.claude.com), it can use Oopsdex for you:
-
-```
-/plugin marketplace add ultradevx/oopsdex
-/plugin install oopsdex@oopsdex
-```
-
-| Skill | Its one job |
-| --- | --- |
-| [`explain-error`](skills/explain-error/SKILL.md) | Finds the cause of an error and fixes it |
-| [`security-check`](skills/security-check/SKILL.md) | Runs the security checks, decides which results are real, and fixes those |
-| [`add-error`](skills/add-error/SKILL.md) | Turns an error you solved into a handbook entry |
-| [`add-security-check`](skills/add-security-check/SKILL.md) | Writes a new security check and tests it |
-| [`fix-build`](skills/fix-build/SKILL.md) | Runs a failing build, test or install, fixes each error, and runs it again until it passes |
-| [`check-changes`](skills/check-changes/SKILL.md) | Checks only what you changed for security problems and passwords, before a commit or pull request |
-| [`explain-ci`](skills/explain-ci/SKILL.md) | Finds out why a GitHub Actions run failed, from its log |
-
-Claude picks the right one when you ask, for example "why does this fail?". You can
-also start one yourself: `/oopsdex:security-check`. The skills include the handbook, so
-they work without installing Oopsdex. With [the MCP tools](#in-your-ai-tools-mcp) connected,
-they use those first. Unlike the `oopsdex` command, which reads
-your code on your computer, Claude Code sends the code and logs it reads to its AI model.
-
 ## The handbook: written by developers, for developers
 
-Oopsdex's knowledge lives in small, reviewed files in this repo, organized
-by stack, like [tldr-pages](https://github.com/tldr-pages/tldr):
-
-```
-handbook/errors/
-  php/laravel/sqlstate-2002-connection-refused.md
-  php/composer/requirements-could-not-be-resolved.md
-  python/module-not-found.md
-  js/npm/eresolve.md
-  docker/pull-rate-limit.md
-  go/missing-go-sum-entry.md
-```
-
-Each file describes one error: the message, its cause and the fix. For
-example, see
+Everything that Oopsdex knows is in small text files in [`handbook/`](handbook), sorted by
+stack. Each one describes one problem, its cause and the fix, like
 [missing-app-key.md](handbook/errors/php/laravel/missing-app-key.md?plain=1).
 
-**You don't need to know Go to contribute.** Hit an error at work and solved
-it? Add an entry so the next developer doesn't lose the same hours. Laravel
-developers cover Laravel, Django developers cover Django, and translators can
-make the explanations readable in other languages.
+**You don't need to know Go to contribute.** Did you solve an error at work? Add it, so the next
+developer doesn't lose the same hours.
 
-Every entry is reviewed before it's merged. Many are also proven: we cause the error in
-a real app, apply the fix and check that the error is gone. For security checks, we attack
+Every entry is reviewed before it's merged. Many are also proven: we cause the error in a
+[real app](labs), apply the fix and check that the error is gone. For security checks, we attack
 the app before and after the fix. **[See the evidence](labs/evidence/README.md).**
 
 ## Roadmap
 
-**Works today**
+These are planned, and open for you to build:
 
-- [x] `oopsdex explain`: finds and explains errors in logs, command output or pasted text, also while an app is running
-- [x] `oopsdex run`: runs a command, and explains its errors when it fails
-- [x] [Errors](https://ultradevx.github.io/oopsdex/errors/) for Laravel, PHP, JavaScript, Node, npm, Python, Docker, Git and Go
-- [x] `oopsdex check`: [security checks](https://ultradevx.github.io/oopsdex/security/) for Laravel/PHP, Node.js/React, Django/Python, Go and Rust, and passwords and keys in every language
-- [x] `oopsdex check --online`: also versions of languages and databases with [known security problems](https://ultradevx.github.io/oopsdex/news/), or without support
-- [x] `oopsdex packages`: known security problems in the packages that a project installs
-- [x] `oopsdex watch`: the outside addresses in your code, and the ones that your app
-  contacts while it runs
-- [x] `oopsdex dashboard`: errors, security problems and the requests to your app in one
-  terminal screen, with secrets hidden
-- [x] [Test apps](labs) for Laravel, Node.js and React, Django, Flask, Go, Rust, and Git, which prove the handbook with real errors and real attacks
-- [x] A GitHub Action that shows the results of `oopsdex check` in every pull request
-- [x] Seven skills for Claude Code
-- [x] `oopsdex mcp`: the handbook and the security check in AI tools like Claude Code, Cursor, VS Code, Codex and Gemini CLI
-- [x] Downloads for Windows, macOS and Linux
-- [x] [A website](https://ultradevx.github.io/oopsdex/) with one page per error and security check
-- [x] [A news page](https://ultradevx.github.io/oopsdex/news/) with new versions and security problems, checked every hour
-- [x] [The same security check in the browser](https://ultradevx.github.io/oopsdex/check/), also on a phone
+- In more editors: [JetBrains](https://github.com/ultradevx/oopsdex/issues/669)
+- Easier to install on Windows, with [winget](https://github.com/ultradevx/oopsdex/issues/663)
+- [A GitHub App](https://github.com/ultradevx/oopsdex/issues/1088) that explains failed CI runs in the pull request
+- Security checks that [follow where a value comes from](https://github.com/ultradevx/oopsdex/issues/1063)
+- [The website in your language](https://github.com/ultradevx/oopsdex/labels/translation)
 
-**Later:** translations, hiding secrets when you share a log, and an integration with
-VS Code.
+[All open tasks](https://oopsdex.ultradevx.dev/contribute/), from small to expert. Write `/take` in a
+comment on a task, and it is yours.
 
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains how it all fits together.
 Have an opinion on what should come first? Tell us in
 [Discussions](../../discussions).
 
-## Outage check (prototype)
-
-Sometimes the error isn't yours. This finds the cloud services a project uses
-(GitHub, npm, Docker Hub, Vercel, OpenAI, Stripe…) and asks their public status
-pages whether they are down. Unlike `explain`, it needs internet.
-
-```sh
-oopsdex scan path/to/your/project   # check the services a project uses
-oopsdex status                      # check every service Oopsdex knows
-oopsdex serve                       # the same as a web page at http://localhost:8080
-```
-
 ## Contributing
 
-All contributions are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md),
-look for issues labeled
+All contributions are welcome. [Help build Oopsdex](https://oopsdex.ultradevx.dev/contribute/)
+lists the open tasks for your first pull request, the bigger ones, and the errors that are
+waiting. Start with [CONTRIBUTING.md](CONTRIBUTING.md), look for issues labeled
 [`good first issue`](../../issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22),
 or share your ideas in [Discussions](../../discussions).
+
+**Did Oopsdex help you?** Give it a star ⭐, so other developers find it too.
 
 ## License
 

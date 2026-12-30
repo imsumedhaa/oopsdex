@@ -20,6 +20,8 @@ type document struct {
 type format struct {
 	keys     []string // allowed header keys besides title and links
 	quoted   []string // keys whose values must be in 'single quotes'
+	blocks   []string // keys whose value is the indented lines below them, read by the caller
+	texts    []string // keys whose values can also be several lines, after "|"
 	sections []string // required sections; without any, the file is only a header
 }
 
@@ -32,7 +34,15 @@ func load[T any](files fs.FS, dir string, parse func(id, text string) (T, error)
 		if err != nil {
 			return err
 		}
-		if d.IsDir() || path.Ext(name) != ".md" || strings.HasPrefix(d.Name(), "_") {
+		if d.IsDir() || strings.HasPrefix(d.Name(), "_") {
+			return nil
+		}
+		if path.Ext(name) != ".md" {
+			// Only report files that look like a misnamed entry, such as my-error.md.txt
+			// or my-error.MD. Stray files like .gitkeep or README.txt are ignored.
+			if strings.Contains(strings.ToLower(name), ".md") {
+				problems = append(problems, fmt.Errorf(`%s: the file name must end with .md in lowercase`, name))
+			}
 			return nil
 		}
 		data, err := fs.ReadFile(files, name)
@@ -75,19 +85,27 @@ func (f format) parse(text string) (document, error) {
 }
 
 // parseHeader reads the small part of YAML that the handbook uses:
-// "key: value", and "key:" followed by "  - value" lines.
+// "key: value", and "key:" followed by "  - value" lines. A value of some keys can be "|",
+// followed by the lines of a text.
 func (f format) parseHeader(header string) (map[string][]string, error) {
 	allowed := append([]string{"title"}, append(f.keys, "links")...)
 	values := map[string][]string{}
 	key := ""
-	for _, line := range strings.Split(header, "\n") {
+	lines := strings.Split(header, "\n")
+	for i := 0; i < len(lines); i++ {
+		line := lines[i]
 		trimmed := strings.TrimSpace(line)
 		if trimmed == "" {
 			continue
 		}
+		block := slices.Contains(f.blocks, key)
+		if block && (line[0] == ' ' || line[0] == '\t') {
+			values[key] = append(values[key], line) // indented, so it belongs to the block
+			continue
+		}
 		value, isItem := strings.CutPrefix(trimmed, "- ")
 		if isItem {
-			if key == "" || key == "title" {
+			if key == "" || key == "title" || block {
 				return nil, fmt.Errorf("unexpected list item %q", trimmed)
 			}
 		} else {
@@ -106,8 +124,23 @@ func (f format) parseHeader(header string) (map[string][]string, error) {
 			if strings.TrimSpace(value) == "" {
 				continue // the values follow as a list
 			}
+			if slices.Contains(f.blocks, key) {
+				return nil, fmt.Errorf("%s: write its keys on the lines below, with spaces in front", key)
+			}
 		}
 		value = strings.TrimSpace(value)
+		if key == "title" && strings.HasPrefix(value, `"`) {
+			return nil, errors.New(`title can't be in "double quotes": the quotes would be shown to everybody`)
+		}
+		if value == "|" && slices.Contains(f.texts, key) {
+			text, size := textBelow(line, lines[i+1:])
+			if text == "" {
+				return nil, fmt.Errorf(`%s: write the text on the lines below the "|", with more spaces in front`, key)
+			}
+			values[key] = append(values[key], text)
+			i += size
+			continue
+		}
 		if slices.Contains(f.quoted, key) {
 			inner, err := singleQuoted(value)
 			if err != nil {
@@ -122,7 +155,7 @@ func (f format) parseHeader(header string) (map[string][]string, error) {
 		return nil, errors.New("title is missing")
 	}
 	for _, key := range allowed {
-		if !slices.Contains(f.quoted, key) && strings.Contains(strings.Join(values[key], "\n"), ": ") {
+		if !slices.Contains(f.quoted, key) && !slices.Contains(f.blocks, key) && strings.Contains(strings.Join(values[key], "\n"), ": ") {
 			return nil, fmt.Errorf(`%s can't contain ": " (GitHub can't show the file then)`, key)
 		}
 	}
@@ -132,6 +165,28 @@ func (f format) parseHeader(header string) (map[string][]string, error) {
 		}
 	}
 	return values, nil
+}
+
+// textBelow returns the lines that have more spaces in front than line, without those spaces,
+// and how many there are.
+func textBelow(line string, below []string) (text string, size int) {
+	indent := func(s string) int { return len(s) - len(strings.TrimLeft(s, " ")) }
+	most := indent(line)
+	var lines []string
+	for _, l := range below {
+		if strings.TrimSpace(l) == "" {
+			lines = append(lines, "")
+			continue
+		}
+		if indent(l) <= indent(line) {
+			break
+		}
+		if most == indent(line) {
+			most = indent(l)
+		}
+		lines = append(lines, l[min(most, indent(l)):])
+	}
+	return strings.TrimSpace(strings.Join(lines, "\n")), len(lines)
 }
 
 func (f format) parseSections(body string) (map[string]string, error) {
