@@ -67,6 +67,7 @@ oopsdex check --exclude "examples/**"        # leave out files and folders
 oopsdex packages                             # known security problems in installed packages (needs internet)
 
 oopsdex watch                                # the outside addresses in this folder's code
+oopsdex watch --exclude "examples/**"        # leave out files and folders
 oopsdex watch -- npm run dev                 # start your app and see which ones it contacts
 
 oopsdex dashboard                            # errors and security problems, in one screen
@@ -212,7 +213,7 @@ for. "Nothing found" doesn't mean that an app is secure. If a result is fine, ad
 comment to the line: `oopsdex:ignore` and the reason.
 
 **Leave out files and folders**, like examples with unsafe code on purpose. Give `--exclude`
-once for each pattern, to `check` or `dashboard`:
+once for each pattern, to `check` , `watch` or `dashboard`:
 
 ```sh
 oopsdex check --exclude "examples/**" --exclude "*.min.js"

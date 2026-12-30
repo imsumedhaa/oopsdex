@@ -49,7 +49,7 @@ Usage:
                                    It downloads our list of news, and sends nothing
   oopsdex check --exclude <pattern>
                                    leave out files and folders, like --exclude "examples/**".
-                                   Give it once for each pattern. dashboard has it too
+                                   Give it once for each pattern. watch and dashboard have it too
   oopsdex watch [folder]           list the outside addresses in your code
   oopsdex watch -- <command>       start your app and show which ones it contacts
   oopsdex dashboard [folder]       errors and security problems in one terminal screen
@@ -554,6 +554,10 @@ func runPackages(args []string, advisories packages.Sources, stdout, stderr io.W
 }
 
 func runWatch(args []string, services []handbook.Service, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
+	args, exclude, err := takeExclude(args)
+	if err != nil {
+		return 0, err
+	}
 	if i := slices.Index(args, "--"); i >= 0 {
 		if i > 0 {
 			return 0, errors.New(`before "--" there can't be anything. Go to the folder of the app, then use: oopsdex watch -- <command>`)
@@ -564,7 +568,7 @@ func runWatch(args []string, services []handbook.Service, stdin io.Reader, stdou
 	if err != nil {
 		return 0, err
 	}
-	report, err := watch.Project(folder, services)
+	report, err := watch.ProjectExcept(folder, exclude, services)
 	if err != nil {
 		return 0, err
 	}
