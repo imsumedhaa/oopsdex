@@ -72,7 +72,6 @@ Usage:
   oopsdex check --exclude <pattern>
                                    leave out files and folders, like --exclude "examples/**".
                                    Give it once for each pattern. watch and dashboard have it too
-                                   Give it once for each pattern. dashboard has it too
   oopsdex check --plugin <file.wasm>
                                    also run a check that somebody wrote as a program. It runs
                                    in a sandbox. Give it once for each plugin
@@ -88,6 +87,8 @@ Usage:
                                    the same problems as SARIF, for the security tab of GitHub,
                                    for GitLab and for editors
   oopsdex watch [folder]           list the outside addresses in your code
+  oopsdex watch --exclude <pattern>
+                                   leave out files and folders, like in check
   oopsdex watch -- <command>       start your app and show which ones it contacts
   oopsdex watch --docker <container>
                                    wait for new errors in the log of a Docker container, and
@@ -1014,15 +1015,15 @@ func notChecked(list packages.List, folder string) error {
 }
 
 func runWatch(args []string, services []handbook.Service, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
-	args, exclude, err := takeExclude(args)
-	if err != nil {
-		return 0, err
-	}
 	if i := slices.Index(args, "--"); i >= 0 {
 		if i > 0 {
 			return 0, errors.New(`before "--" there can't be anything. Go to the folder of the app, then use: oopsdex watch -- <command>`)
 		}
 		return runWatchCommand(args[1:], services, stdin, stdout, stderr)
+	}
+	args, exclude, err := takeExclude(args) // after "--", because the app can have its own --exclude
+	if err != nil {
+		return 0, err
 	}
 	folder, asJSON, err := folderAndJSON("watch", args)
 	if err != nil {

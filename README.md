@@ -70,37 +70,6 @@ cosign verify-blob oopsdex_linux_amd64 --bundle oopsdex_linux_amd64.sigstore.jso
 command below works like this too:
 
 ```sh
-oopsdex explain storage/logs/laravel.log     # a log file
-oopsdex explain laravel.log.2.gz             # also a compressed one
-oopsdex run -- npm run build                 # run a command, and explain its errors if it fails
-oopsdex run --json -- npm run build          # the same, with the explanation as JSON
-oopsdex run --log storage/logs/laravel.log -- php artisan migrate   # errors that go to a log
-npm run build 2>&1 | oopsdex explain         # what a command prints
-oopsdex explain "npm error code ERESOLVE"    # an error you paste
-oopsdex explain "circular import"            # or search with a few words
-oopsdex explain --follow storage/logs/laravel.log   # new errors, while your app is running
-
-oopsdex check                                # possible security problems in this folder
-oopsdex check path/to/project                # or in another one
-oopsdex check --online                       # also old versions of PHP, Node.js, PostgreSQL ... (needs internet)
-oopsdex check --exclude "examples/**"        # leave out files and folders
-
-oopsdex packages                             # known security problems in installed packages (needs internet)
-
-oopsdex watch                                # the outside addresses in this folder's code
-oopsdex watch --exclude "examples/**"        # leave out files and folders
-oopsdex watch -- npm run dev                 # start your app and see which ones it contacts
-
-oopsdex dashboard                            # errors and security problems, in one screen
-oopsdex dashboard --app 8000                 # also the requests to your app on this port
-
-oopsdex list                                 # everything in the handbook
-oopsdex list laravel                         # only one stack
-oopsdex list --json                          # array of id, title and kind (error, security or service)
-oopsdex list php --json                      # the same fields for one stack
-oopsdex show missing-app-key                 # one entry
-
-oopsdex update                               # is there a newer version? (needs internet)
 npx oopsdex check
 ```
 
@@ -150,8 +119,6 @@ Type `oopsdex` in your project. Paste an error, or choose from the menu:
 
 ![The start screen of Oopsdex: its name with two eyes, a line to paste an error in, and a menu](docs/start.png)
 
-**Leave out files and folders**, like examples with unsafe code on purpose. Give `--exclude`
-once for each pattern, to `check` , `watch` or `dashboard`:
 Everything also works as a command:
 
 ```sh

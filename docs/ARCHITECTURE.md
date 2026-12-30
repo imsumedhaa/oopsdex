@@ -266,8 +266,6 @@ add the ends of its files to `followed` in `internal/handbook/security.go`.
 `mistakes_test.go` in `internal/check` has a list of typical mistakes. It shows how many we
 find, and fails if one is no longer found.
 
-`--exclude` is in `internal/project/exclude.go`. Every walk of `check` , `watch` and `dashboard` goes
-through it, so what is left out isn't counted anywhere. `packages`, `scan` and `mcp`
 Code in a comment doesn't run, so it isn't reported. `comments.go` in `internal/project` finds the
 comments that go over several lines, like `/* */`, and puts spaces in their place. It knows only as
 much about each language as it needs for that. When it isn't sure, the text stays code: a wrong
@@ -296,9 +294,9 @@ and then one `git cat-file --batch` for their content, because starting Git for 
 long. The settings of a project can name programs that Git starts, so it only uses commands that
 don't start any, and a test checks that.
 
-`--exclude` is in `internal/project/exclude.go`. Every walk of `check` and `dashboard` goes
-through it, so what is left out isn't counted anywhere. `packages`, `watch`, `scan` and `mcp`
-don't have the option.
+`--exclude` is in `internal/project/exclude.go`. Every walk of `check`, `watch` and
+`dashboard` goes through it, so what is left out isn't counted anywhere. `packages`, `scan` and
+`mcp` don't have the option.
 
 The checks in `handbook/security/secrets/` look for passwords and keys, and differ a little:
 

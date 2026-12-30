@@ -31,6 +31,7 @@ func TestComplete(t *testing.T) {
 		{"redact --keep ", "emails ips users"},
 		{"redact app.log --keep ips,", "ips,emails ips,users"},
 		{"dashboard --e", "--exclude"},
+		{"watch --e", "--exclude"},
 		{"show missing-a", "missing-app-key"},
 		{"show php/laravel/missing-a", "php/laravel/missing-app-key"},
 		{"show sql-inj", ""}, // several entries have this name

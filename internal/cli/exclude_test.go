@@ -103,3 +103,11 @@ func TestWatchExclude(t *testing.T) {
 		t.Errorf("json: exit code %d\n%s%s", code, out, errOut)
 	}
 }
+
+// After "--" comes the user's own command, so its --exclude isn't ours.
+func TestWatchKeepsExcludeOfCommand(t *testing.T) {
+	code, out, errOut := oopsdex("", "watch", "--", "go", "env", "--exclude", "node_modules", "GOOS")
+	if code == exitOK || !strings.Contains(out+errOut, "-exclude") {
+		t.Errorf("the command didn't get its --exclude: exit code %d\n%s%s", code, out, errOut)
+	}
+}

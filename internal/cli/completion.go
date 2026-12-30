@@ -94,7 +94,7 @@ func complete(words, ids []string) []string {
 		}
 	case strings.HasPrefix(word, "-"):
 		all = append([]string{"--help"}, commands[before[0]]...)
-		if before[0] == "check" || before[0] == "dashboard" || before[0] == "doctor" {
+		if before[0] == "check" || before[0] == "watch" || before[0] == "dashboard" || before[0] == "doctor" {
 			all = append(all, "--exclude")
 		}
 	case before[0] == "redact" && before[len(before)-1] == "--keep":

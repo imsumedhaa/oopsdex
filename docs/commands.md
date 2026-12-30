@@ -38,6 +38,7 @@ oopsdex packages                             # known security problems in instal
 oopsdex packages --offline-db problems.zip   # the same without internet, with a file that you downloaded before
 
 oopsdex watch                                # the outside addresses in this folder's code
+oopsdex watch --exclude "examples/**"        # leave out files and folders
 oopsdex watch -- npm run dev                 # start your app and see which ones it contacts
 oopsdex watch --docker shop-app-1            # new errors of an app that runs in a container
 

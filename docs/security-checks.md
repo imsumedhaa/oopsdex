@@ -148,7 +148,7 @@ $ oopsdex check --fix --dry-run
 ## Leave out files and folders
 
 For example, leave out examples with unsafe code on purpose. Give `--exclude`
-once for each pattern, to `check` or `dashboard`:
+once for each pattern, to `check`, `watch` or `dashboard`:
 
 ```sh
 oopsdex check --exclude "examples/**" --exclude "*.min.js"
